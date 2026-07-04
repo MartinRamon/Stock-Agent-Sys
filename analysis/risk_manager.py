@@ -1,0 +1,417 @@
+"""
+Capa de gestion de riesgo DETERMINISTA (Block C) -- Python puro, sin LLM.
+
+Inspirada en la risk-management layer de TauricResearch/TradingAgents: un gate
+FINAL que valida el portafolio que propuso el SynthesisAgent (Opus) contra reglas
+duras y AJUSTA lo que el LLM se haya saltado. Asi la persistencia (TopPick ->
+backtester) y el informe reflejan SIEMPRE numeros dentro de limites, en vez de
+confiar en que el LLM respeto su propio prompt.
+
+Las reglas ya estaban en el prompt de synthesis; aqui se ENFORZAN:
+  1. stop-loss dentro del rango permitido (negativo, ej. -25..-15).
+  2. target con suelo minimo (no upsides miserables) y techo de cordura.
+  3. asymmetry_ratio RECALCULADO = target / |stop| (ignora el self-report del LLM).
+  4. position size cap por confianza/asimetria (5% solo conf>0.85 & asym>4; etc.).
+  5. descarte de picks con asymmetry < minimo (la regla nuclear del scout).
+  6. cap de exposicion por SECTOR (solo stocks con sector real; crypto se excluye).
+  7. cap de exposicion BRUTA del portafolio.
+
+Todo es configurable desde config['risk'] del watchlist; los defaults replican
+las reglas duras del prompt de synthesis.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Optional
+
+logger = logging.getLogger(__name__)
+
+# Defaults: replican las REGLAS DURAS del prompt de synthesis_agent.
+_DEF_STOP_RANGE = (-25.0, -15.0)   # (mas ancho permitido, mas ajustado permitido)
+_DEF_TARGET_FLOOR = 20.0
+_DEF_TARGET_CEIL = 200.0           # solo guarda contra outputs absurdos del LLM
+_DEF_MAX_POSITION = 5.0
+_DEF_MIN_ASYMMETRY = 2.5
+_DEF_MAX_SECTOR = 40.0
+_DEF_MAX_GROSS = 100.0             # sanity guard; rara vez actua (12 picks x 5% = 60%)
+
+# Sizing DETERMINISTA por riesgo (produccion 2026-07). El LLM deja de decidir
+# cuanto se apuesta: cada pick arriesga el MISMO % de capital (fixed-fractional)
+# y el stop se ancla a la volatilidad real del activo (ATR), no a la narrativa.
+# La confidence del LLM y su size sugerido solo pueden REDUCIR, nunca ampliar.
+# risk_per_trade_pct <= 0 desactiva el sizing por riesgo (comportamiento legacy).
+_DEF_RISK_PER_TRADE = 0.30         # % del capital arriesgado por operacion
+_DEF_ATR_STOP_MULT = 3.0           # stop = -mult * ATR%, clampeado al rango de stops
+_DEF_TRIM_FACTOR = 0.5             # factor aplicado al size si el critico dice "trim"
+
+# Catalizadores negativos DUROS que vetan un pick long-only (Lopez-Lira & Tang:
+# el drift de noticias negativas es mas fuerte y persistente en small caps).
+# Solo vetan si el SentimentAgent los reporta CONFIRMADOS con titular citado.
+_HARD_NEGATIVE_EVENTS = {
+    # equities
+    "dilution", "secondary_offering", "going_concern", "sec_investigation",
+    "guidance_cut", "delisting", "fraud", "bankruptcy",
+    # crypto
+    "hack", "exploit", "depeg", "rug", "regulatory_action", "unlock_dump",
+}
+
+
+def _to_float(x) -> Optional[float]:
+    try:
+        return float(x) if x is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+def _sizing_cap(confidence, asymmetry, hard_max: float) -> float:
+    """Cap de position size por confianza/asimetria (regla 5 del synthesis)."""
+    c = _to_float(confidence) or 0.0
+    a = _to_float(asymmetry) or 0.0
+    if c > 0.85 and a > 4:
+        return hard_max               # hasta el maximo (5%)
+    if c >= 0.70:
+        return min(4.0, hard_max)
+    return min(2.0, hard_max)         # especulativo (conf < 0.70)
+
+
+def _read_cfg(risk_cfg: dict) -> dict:
+    stop_lo, stop_hi = _DEF_STOP_RANGE
+    cfg_stop = risk_cfg.get("default_stop_pct")
+    if isinstance(cfg_stop, (list, tuple)) and len(cfg_stop) == 2:
+        stop_lo, stop_hi = float(min(cfg_stop)), float(max(cfg_stop))
+
+    target_floor = _DEF_TARGET_FLOOR
+    cfg_target = risk_cfg.get("default_target_pct")
+    if isinstance(cfg_target, (list, tuple)) and len(cfg_target) == 2:
+        target_floor = float(min(cfg_target))
+
+    return {
+        "stop_lo": stop_lo,
+        "stop_hi": stop_hi,
+        "target_floor": target_floor,
+        "target_ceil": float(risk_cfg.get("max_target_pct", _DEF_TARGET_CEIL)),
+        "hard_max": float(risk_cfg.get("max_position_size_pct", _DEF_MAX_POSITION)),
+        "min_asym": float(risk_cfg.get("min_asymmetry_ratio", _DEF_MIN_ASYMMETRY)),
+        "max_sector": float(risk_cfg.get("max_sector_exposure_pct", _DEF_MAX_SECTOR)),
+        "max_gross": float(risk_cfg.get("max_gross_exposure_pct", _DEF_MAX_GROSS)),
+        "risk_per_trade": float(risk_cfg.get("risk_per_trade_pct", _DEF_RISK_PER_TRADE)),
+        "atr_stop_mult": float(risk_cfg.get("atr_stop_multiple", _DEF_ATR_STOP_MULT)),
+        "trim_factor": float(risk_cfg.get("critique_trim_factor", _DEF_TRIM_FACTOR)),
+    }
+
+
+def enforce_pick_integrity(
+    picks: list[dict],
+    analyses: list[dict],
+    min_composite: float = 5.0,
+) -> tuple[list[dict], list[str]]:
+    """
+    Gate de INTEGRIDAD determinista previo al sizing: enforcea las reglas duras
+    del prompt de synthesis que dependen de DATOS y no de juicio del LLM
+    ("NO inventes tickers" y la regla 7: nada con _error o composite < 5).
+    Antes solo vivian en el prompt; si Opus las ignoraba, el pick contaminaba
+    el informe y el backtester.
+
+      - Descarta picks cuyo ticker no este entre los analyses del run
+        (ticker alucinado: no hay precio ni analisis que lo respalde).
+      - Descarta picks cuyo analysis tenga _error (all_agents_failed).
+      - Descarta picks con composite DETERMINISTA < min_composite.
+      - Sobreescribe composite_score con el valor determinista del pipeline
+        (el LLM solo debe copiarlo; si lo altero, aqui se corrige).
+
+    La confidence del pick NO se toca: es el juicio propio de synthesis y se
+    audita aparte en la calibracion.
+    """
+    by_ticker = {a.get("ticker"): a for a in analyses if isinstance(a, dict)}
+    kept: list[dict] = []
+    adjustments: list[str] = []
+    for p in picks:
+        t = p.get("ticker", "?")
+        a = by_ticker.get(t)
+        if a is None:
+            adjustments.append(f"{t}: DESCARTADO (ticker no analizado en este run)")
+            continue
+        if a.get("_error"):
+            adjustments.append(f"{t}: DESCARTADO (analysis con _error: {a['_error']})")
+            continue
+        comp = _to_float(a.get("composite_score"))
+        if comp is None or comp < min_composite:
+            adjustments.append(
+                f"{t}: DESCARTADO (composite determinista {comp} < {min_composite})"
+            )
+            continue
+        if _to_float(p.get("composite_score")) != comp:
+            adjustments.append(
+                f"{t}: composite_score {p.get('composite_score')} -> {comp} (valor determinista)"
+            )
+            p["composite_score"] = comp
+        kept.append(p)
+    return kept, adjustments
+
+
+def enforce_hard_negative_veto(
+    picks: list[dict],
+    analyses: list[dict],
+    veto_types: Optional[set] = None,
+) -> tuple[list[dict], list[str]]:
+    """
+    Veto DETERMINISTA por catalizadores negativos duros (Idea 3, produccion
+    2026-07). Long-only en small caps: la evidencia mas robusta del uso de LLMs
+    sobre noticias es el drift NEGATIVO (Lopez-Lira & Tang), asi que se usa
+    como filtro de exclusion, nunca como fuente de picks.
+
+    Lee `sentiment_data.hard_negative_events` del analysis de cada pick:
+    entradas {type, evidence, confirmed}. Un pick se descarta SOLO si el evento
+    esta CONFIRMADO (no rumor), trae evidencia citada (titular) y su type esta
+    en la lista cerrada. Aplicacion asimetrica: este gate solo quita picks.
+    """
+    veto_types = veto_types or _HARD_NEGATIVE_EVENTS
+    by_ticker = {a.get("ticker"): a for a in analyses if isinstance(a, dict)}
+    kept: list[dict] = []
+    adjustments: list[str] = []
+    for p in picks:
+        t = p.get("ticker", "?")
+        sent = (by_ticker.get(t) or {}).get("sentiment_data") or {}
+        events = sent.get("hard_negative_events") or []
+        veto_reason = None
+        for ev in events:
+            if not isinstance(ev, dict):
+                continue
+            ev_type = str(ev.get("type") or "").strip().lower().replace(" ", "_")
+            evidence = str(ev.get("evidence") or "").strip()
+            if ev.get("confirmed") and evidence and ev_type in veto_types:
+                veto_reason = f"{ev_type}: {evidence[:120]}"
+                break
+        if veto_reason:
+            adjustments.append(f"{t}: VETADO (negativo duro confirmado -- {veto_reason})")
+            continue
+        kept.append(p)
+    return kept, adjustments
+
+
+def apply_critique(
+    picks: list[dict],
+    verdicts: list[dict],
+) -> tuple[list[dict], list[str]]:
+    """
+    Aplica los veredictos del critico adversarial (Idea 1) de forma ASIMETRICA:
+    el critico solo puede degradar (veto -> fuera; trim -> se marca y el sizing
+    de apply_risk_management reduce el size por trim_factor), nunca subir un
+    pick ni anadir tickers. Veredicto desconocido o ausente => keep.
+    """
+    by_ticker: dict = {}
+    for v in verdicts or []:
+        if isinstance(v, dict) and v.get("ticker"):
+            by_ticker[str(v["ticker"]).upper()] = v
+
+    kept: list[dict] = []
+    adjustments: list[str] = []
+    for p in picks:
+        t = str(p.get("ticker", "?"))
+        v = by_ticker.get(t.upper())
+        verdict = str((v or {}).get("verdict") or "keep").strip().lower()
+        reason = str((v or {}).get("reason") or (v or {}).get("premortem") or "")[:160]
+        if verdict == "veto":
+            adjustments.append(f"{t}: VETADO por el critico ({reason})")
+            continue
+        if verdict == "trim":
+            p["_critique"] = "trim"
+            adjustments.append(f"{t}: TRIM del critico ({reason})")
+        kept.append(p)
+    return kept, adjustments
+
+
+def apply_risk_management(
+    picks: list[dict],
+    sector_map: dict,
+    risk_cfg: dict,
+    atr_map: Optional[dict] = None,
+) -> tuple[list[dict], list[str]]:
+    """
+    Valida/ajusta in place los `picks` (top_picks de synthesis) y devuelve
+    (picks_validos, adjustments). `sector_map`: {ticker: sector|None}.
+    `atr_map`: {ticker: atr_pct_of_price|None} calculado por indicators.py.
+
+    Sizing DETERMINISTA (produccion 2026-07):
+      - stop = -atr_stop_multiple * ATR% (clampeado al rango de stops). La
+        volatilidad real del activo define el stop, no la narrativa del LLM.
+        Sin ATR disponible, se usa el stop del LLM clampeado (legacy).
+      - size = risk_per_trade_pct / |stop|: cada pick arriesga el MISMO % de
+        capital. El size sugerido por el LLM y el cap por confianza solo
+        pueden REDUCIR el resultado, nunca ampliarlo.
+      - un veredicto "trim" del critico (pick['_critique']) multiplica el
+        size final por trim_factor.
+
+    Un pick puede ser DESCARTADO si su asimetria recalculada (target/|stop|)
+    no llega al minimo; con el stop anclado a ATR esto elimina picks cuya
+    volatilidad es demasiado alta para el upside declarado.
+    """
+    if not picks:
+        return [], []
+
+    c = _read_cfg(risk_cfg)
+    atr_map = atr_map or {}
+    adjustments: list[str] = []
+    kept: list[dict] = []
+
+    # --- Fase 1: stop por ATR + sizing por riesgo + asimetria + descarte ---
+    for p in picks:
+        t = p.get("ticker", "?")
+        target = _to_float(p.get("suggested_target_pct"))
+        stop = _to_float(p.get("suggested_stoploss_pct"))
+        llm_size = _to_float(p.get("suggested_position_size_pct"))
+
+        # Stop anclado a volatilidad (ATR) cuando hay dato; si no, legacy.
+        atr_pct = _to_float(atr_map.get(t))
+        if atr_pct and atr_pct > 0:
+            atr_stop = _clamp(-c["atr_stop_mult"] * atr_pct, c["stop_lo"], c["stop_hi"])
+            atr_stop = round(atr_stop, 1)
+            if stop is None or abs(atr_stop - stop) > 0.05:
+                adjustments.append(
+                    f"{t}: stop {stop}% -> {atr_stop}% "
+                    f"({c['atr_stop_mult']:g}x ATR {atr_pct:.1f}%)"
+                )
+            stop = atr_stop
+        elif stop is None or stop >= 0:
+            adjustments.append(f"{t}: stop ausente/invalido -> {c['stop_hi']}%")
+            stop = c["stop_hi"]
+        else:
+            cl = _clamp(stop, c["stop_lo"], c["stop_hi"])
+            if cl != stop:
+                adjustments.append(
+                    f"{t}: stop {stop}% -> {cl}% (rango {c['stop_lo']}..{c['stop_hi']})"
+                )
+                stop = cl
+
+        if target is None or target <= 0:
+            adjustments.append(f"{t}: target ausente/invalido -> {c['target_floor']}%")
+            target = c["target_floor"]
+        else:
+            cl = _clamp(target, c["target_floor"], c["target_ceil"])
+            if cl != target:
+                adjustments.append(f"{t}: target {target}% -> {cl}%")
+                target = cl
+
+        asym = round(target / abs(stop), 2) if stop else 0.0
+        if asym != _to_float(p.get("asymmetry_ratio")):
+            adjustments.append(
+                f"{t}: asymmetry {p.get('asymmetry_ratio')} -> {asym} (recalc target/|stop|)"
+            )
+
+        # Sizing: riesgo fijo por operacion; LLM/confianza solo reducen.
+        cap = _sizing_cap(p.get("confidence"), asym, c["hard_max"])
+        if c["risk_per_trade"] > 0:
+            risk_size = round(c["risk_per_trade"] / (abs(stop) / 100.0), 2)
+            candidates = [risk_size, cap, c["hard_max"]]
+            if llm_size is not None and llm_size > 0:
+                candidates.append(llm_size)
+            size = min(candidates)
+            if size != llm_size:
+                adjustments.append(
+                    f"{t}: position size {llm_size}% -> {size}% "
+                    f"(riesgo fijo {c['risk_per_trade']:g}% / stop {abs(stop):g}%)"
+                )
+        else:
+            # Legacy: size del LLM capado por confianza/asimetria.
+            size = llm_size
+            if size is None or size <= 0:
+                adjustments.append(f"{t}: position size ausente -> {cap}%")
+                size = cap
+            elif size > cap:
+                adjustments.append(
+                    f"{t}: position size {size}% -> {cap}% (cap por confianza/asimetria)"
+                )
+                size = cap
+
+        # Veredicto "trim" del critico adversarial: reduce, nunca amplia.
+        if p.get("_critique") == "trim":
+            trimmed = round(size * c["trim_factor"], 2)
+            adjustments.append(
+                f"{t}: position size {size}% -> {trimmed}% (trim del critico x{c['trim_factor']:g})"
+            )
+            size = trimmed
+
+        p["suggested_target_pct"] = round(target, 1)
+        p["suggested_stoploss_pct"] = round(stop, 1)
+        p["suggested_position_size_pct"] = round(size, 2)
+        p["asymmetry_ratio"] = asym
+
+        if asym < c["min_asym"]:
+            adjustments.append(f"{t}: DESCARTADO (asymmetry {asym} < {c['min_asym']})")
+            continue
+        kept.append(p)
+
+    # --- Fase 2: cap de exposicion sectorial (solo sectores reales) ---
+    def _sector_of(p: dict) -> Optional[str]:
+        s = (sector_map.get(p.get("ticker")) or "").strip()
+        return s if s and s.lower() != "unknown" else None
+
+    def _sector_weights() -> dict[str, float]:
+        out: dict[str, float] = {}
+        for p in kept:
+            s = _sector_of(p)
+            if s:
+                out[s] = out.get(s, 0.0) + p["suggested_position_size_pct"]
+        return out
+
+    orig_sector_weight = _sector_weights()
+    max_frac = c["max_sector"] / 100.0
+    # Iteramos: escalar un sector reduce el bruto y puede reactivar el cap en otro.
+    for _ in range(10):
+        gross = sum(p["suggested_position_size_pct"] for p in kept)
+        if gross <= 0:
+            break
+        weights = _sector_weights()
+        over = {s: w for s, w in weights.items() if w > max_frac * gross + 1e-9}
+        if not over:
+            break
+        for s, s_weight in over.items():
+            rest = gross - s_weight
+            if rest <= 0:  # cartera de un solo sector: no se puede bajar del cap
+                continue
+            # llevar el sector a exactamente max_frac del bruto RESULTANTE
+            factor = (max_frac / (1.0 - max_frac)) * rest / s_weight
+            for p in kept:
+                if _sector_of(p) == s:
+                    p["suggested_position_size_pct"] = round(
+                        p["suggested_position_size_pct"] * factor, 2
+                    )
+
+    for s, ow in orig_sector_weight.items():
+        nw = sum(p["suggested_position_size_pct"] for p in kept if _sector_of(p) == s)
+        if abs(nw - ow) > 1e-6:
+            adjustments.append(
+                f"sector '{s}': {round(ow, 1)}% -> {round(nw, 1)}% "
+                f"(cap {c['max_sector']}% del bruto)"
+            )
+
+    # --- Fase 3: cap de exposicion bruta ---
+    gross = sum(p["suggested_position_size_pct"] for p in kept)
+    if gross > c["max_gross"]:
+        factor = c["max_gross"] / gross
+        for p in kept:
+            p["suggested_position_size_pct"] = round(
+                p["suggested_position_size_pct"] * factor, 2
+            )
+        adjustments.append(
+            f"exposicion bruta {round(gross, 1)}% > {c['max_gross']}% -> escalado x{round(factor, 2)}"
+        )
+
+    return kept, adjustments
+
+
+def compute_sector_exposure(picks: list[dict], sector_map: dict) -> dict:
+    """% del bruto asignado por sector, a partir de las position sizes finales."""
+    gross = sum(_to_float(p.get("suggested_position_size_pct")) or 0.0 for p in picks)
+    if gross <= 0:
+        return {}
+    out: dict[str, float] = {}
+    for p in picks:
+        s = sector_map.get(p.get("ticker")) or "Unknown"
+        w = _to_float(p.get("suggested_position_size_pct")) or 0.0
+        out[s] = out.get(s, 0.0) + w
+    return {s: round(w / gross * 100, 1) for s, w in out.items()}

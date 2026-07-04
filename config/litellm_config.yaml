@@ -1,0 +1,128 @@
+model_list:
+  # ============================================================
+  # fast-agent  ── analisis tecnico + sentimiento + clasificacion
+  # Modelo: Gemini 3.5 Flash (lanzado mayo 2026, frontier en Flash)
+  # ============================================================
+  - model_name: fast-agent
+    litellm_params:
+      model: gemini/gemini-3.5-flash
+      api_key: os.environ/GOOGLE_API_KEY
+      temperature: 0.2
+    model_info:
+      mode: chat
+      supports_function_calling: true
+
+  # ============================================================
+  # mid-agent  ── supervisor + analisis fundamental
+  # Modelo: Claude Sonnet 4.6 (1M context, mejor precio/rendimiento)
+  # ============================================================
+  - model_name: mid-agent
+    litellm_params:
+      model: anthropic/claude-sonnet-4-6
+      api_key: os.environ/ANTHROPIC_API_KEY
+      temperature: 0.2
+      max_tokens: 4096
+    model_info:
+      mode: chat
+      supports_function_calling: true
+
+  # ============================================================
+  # synthesis-agent  ── decision critica final
+  # Modelo: Claude Opus 4.8 (mismo precio que 4.7, mejor razonamiento;
+  # lidera el indice de inteligencia general jul-2026). Thinking ADAPTATIVO:
+  # el modelo decide cuanto razonar antes del JSON final. max_tokens amplio
+  # porque el thinking consume presupuesto de salida.
+  # NOTA: Opus 4.7+ rechaza temperature/top_p/top_k (drop_params los omite).
+  # ============================================================
+  - model_name: synthesis-agent
+    litellm_params:
+      model: anthropic/claude-opus-4-8
+      api_key: os.environ/ANTHROPIC_API_KEY
+      max_tokens: 16384
+      thinking: {"type": "adaptive"}
+    model_info:
+      mode: chat
+      supports_function_calling: true
+
+  # ============================================================
+  # critic-agent  ── pre-mortem adversarial del top provisional
+  # Modelo de OTRA familia que la sintesis (descorrelacion de errores).
+  # Si el id gpt-5.5 no existe en tu cuenta, el router cae al fallback
+  # (gpt-4o); si tambien falla, el pipeline sigue SIN critica (el nodo
+  # critique degrada con elegancia).
+  # ============================================================
+  - model_name: critic-agent
+    litellm_params:
+      model: openai/gpt-5.5
+      api_key: os.environ/OPENAI_API_KEY
+      temperature: 0.2
+      max_tokens: 4096
+    model_info:
+      mode: chat
+      supports_function_calling: true
+
+  - model_name: critic-agent-fallback
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY
+      temperature: 0.2
+      max_tokens: 4096
+    model_info:
+      mode: chat
+      supports_function_calling: true
+
+  # ============================================================
+  # Fallbacks de respaldo si el proveedor primario falla.
+  # Sin esto, una caida de Gemini (fast) o Sonnet (mid) hacia que el nodo
+  # devolviera {"_error": ...} y (antes del fix F6) se colaba como pick 5/10.
+  # ============================================================
+  - model_name: synthesis-agent-fallback
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY
+      temperature: 0.2
+
+  # Fallback para fast-agent (Gemini 3.5 Flash): gpt-4o-mini, barato y rapido.
+  - model_name: fast-agent-fallback
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+      temperature: 0.2
+    model_info:
+      mode: chat
+      supports_function_calling: true
+
+  # Fallback para mid-agent (Claude Sonnet 4.6): gpt-4o cubre el rol analitico.
+  - model_name: mid-agent-fallback
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY
+      temperature: 0.2
+    model_info:
+      mode: chat
+      supports_function_calling: true
+
+router_settings:
+  routing_strategy: simple-shuffle
+  fallbacks:
+    - synthesis-agent: ["synthesis-agent-fallback"]
+    - fast-agent: ["fast-agent-fallback"]
+    - mid-agent: ["mid-agent-fallback"]
+    - critic-agent: ["critic-agent-fallback"]
+
+litellm_settings:
+  drop_params: true              # ignora params no soportados (p.ej. temperature en Opus 4.7)
+  request_timeout: 180
+  num_retries: 3
+  retry_after: 5
+  set_verbose: false
+  # Cache de respuestas DESACTIVADO a proposito: el pipeline corre 1 vez/dia, asi
+  # que casi nunca hay prompts identicos dentro del TTL que se beneficien. En
+  # cambio, al re-ejecutar manualmente tras un fallo (mismo prompt < TTL) devolvia
+  # analisis CACHEADOS en vez de datos frescos -> picks obsoletos. Si algun dia se
+  # reactiva, usar un TTL corto (<=120s) solo para deduplicar reintentos.
+  cache: false
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_connection_pool_limit: 10

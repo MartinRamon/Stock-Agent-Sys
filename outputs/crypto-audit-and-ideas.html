@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Auditoría + Lluvia de ideas — Crypto scout</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --border:#2a3038;
+    --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --accent2:#7ee787;
+    --p0:#ff6b6b; --p1:#ffb454; --p2:#79c0ff; --free:#3fb950; --paid:#d29922;
+    --shadow:0 4px 18px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.55;font-size:15px}
+  .wrap{max-width:1080px;margin:0 auto;padding:32px 22px 80px}
+  h1{font-size:30px;margin:0 0 6px;letter-spacing:-.5px}
+  h2{font-size:21px;margin:42px 0 6px;border-bottom:1px solid var(--border);padding-bottom:8px}
+  .sub{color:var(--muted);margin:0 0 4px}
+  code{background:#10151c;border:1px solid var(--border);border-radius:5px;
+    padding:1px 6px;font-family:"SF Mono",Consolas,Monaco,monospace;font-size:12.5px;color:#a5d6ff}
+
+  /* scope banner */
+  .scope{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 6px}
+  .chip{background:var(--panel2);border:1px solid var(--border);border-radius:999px;
+    padding:5px 13px;font-size:12.5px;color:var(--muted)}
+  .chip b{color:var(--text)}
+
+  /* macro callout */
+  .macro{background:linear-gradient(135deg,#161b22,#1a2436);border:1px solid var(--border);
+    border-left:3px solid var(--accent);border-radius:12px;padding:16px 20px;margin:18px 0;box-shadow:var(--shadow)}
+  .macro h3{margin:0 0 8px;font-size:15px;color:var(--accent)}
+  .macro ul{margin:6px 0 0;padding-left:18px}
+  .macro li{margin:3px 0;color:var(--text);font-size:13.5px}
+  .macro li span{color:var(--muted)}
+
+  /* stat counters */
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:20px 0}
+  .stat{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px 16px;text-align:center}
+  .stat .num{font-size:28px;font-weight:700;line-height:1}
+  .stat .lbl{font-size:11.5px;color:var(--muted);margin-top:6px;text-transform:uppercase;letter-spacing:.5px}
+
+  /* filters */
+  .filters{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 20px}
+  .fbtn{background:var(--panel);border:1px solid var(--border);color:var(--muted);
+    border-radius:8px;padding:7px 14px;font-size:13px;cursor:pointer;transition:.15s}
+  .fbtn:hover{border-color:var(--accent);color:var(--text)}
+  .fbtn.active{background:var(--accent);color:#0d1117;border-color:var(--accent);font-weight:600}
+
+  /* finding cards */
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;
+    margin:12px 0;overflow:hidden;box-shadow:var(--shadow)}
+  .card-head{display:flex;align-items:center;gap:12px;padding:14px 18px;cursor:pointer;user-select:none}
+  .card-head:hover{background:var(--panel2)}
+  .badge{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:6px;white-space:nowrap;letter-spacing:.4px}
+  .b-p0{background:rgba(255,107,107,.16);color:var(--p0);border:1px solid rgba(255,107,107,.35)}
+  .b-p1{background:rgba(255,180,84,.16);color:var(--p1);border:1px solid rgba(255,180,84,.35)}
+  .b-p2{background:rgba(121,192,255,.14);color:var(--p2);border:1px solid rgba(121,192,255,.32)}
+  .cat{font-size:11px;color:var(--muted);background:#10151c;border:1px solid var(--border);
+    padding:3px 9px;border-radius:6px;white-space:nowrap}
+  .card-title{flex:1;font-weight:600;font-size:14.5px}
+  .cost{font-size:11px;font-weight:700;padding:3px 9px;border-radius:6px;white-space:nowrap}
+  .c-free{background:rgba(63,185,80,.14);color:var(--free);border:1px solid rgba(63,185,80,.3)}
+  .c-paid{background:rgba(210,153,34,.14);color:var(--paid);border:1px solid rgba(210,153,34,.3)}
+  .chev{color:var(--muted);transition:transform .2s;font-size:13px}
+  .card.open .chev{transform:rotate(90deg)}
+  .card-body{display:none;padding:0 18px 18px;border-top:1px solid var(--border)}
+  .card.open .card-body{display:block}
+  .row{margin:12px 0 0}
+  .row .k{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:3px}
+  .row .v{font-size:13.8px}
+  .loc{font-family:"SF Mono",Consolas,monospace;font-size:12px;color:#a5d6ff}
+  .fix{border-left:2px solid var(--accent2);padding-left:12px;color:#c9f5cd}
+
+  /* idea tiers */
+  .tier{margin:8px 0 4px;font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.3px}
+  .idea{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:13px 16px;margin:9px 0}
+  .idea-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .idea-title{font-weight:600;font-size:14px;flex:1;min-width:200px}
+  .idea-body{color:var(--muted);font-size:13px;margin-top:6px}
+  .idea-body b{color:var(--text)}
+  .tag{font-size:10.5px;color:var(--accent2);background:rgba(126,231,135,.1);
+    border:1px solid rgba(126,231,135,.25);padding:2px 8px;border-radius:6px}
+
+  /* mcp table */
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+  td b{color:var(--accent)}
+
+  .foot{margin-top:50px;padding-top:18px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Crypto scout — auditoría + lluvia de ideas</h1>
+  <p class="sub">Revisión de solo lectura del pipeline multi-agente. Ningún archivo modificado.</p>
+  <div class="scope">
+    <span class="chip">Alcance: <b>auditoría + ideas (sin código)</b></span>
+    <span class="chip">Foco: <b>crypto-weighted</b></span>
+    <span class="chip">Presupuesto: <b>APIs baratas OK (coste marcado)</b></span>
+    <span class="chip">Estado: <b>aún no en vivo</b></span>
+    <span class="chip">Fecha: <b>2026-06-01</b></span>
+  </div>
+
+  <div class="macro">
+    <h3>Contexto macro verificado (junio 2026)</h3>
+    <ul>
+      <li>BTC ~<b>$68K–78K</b>, probando soporte; sentimiento <span>neutral a cautelosamente optimista.</span></li>
+      <li>Bull run <b>selectivo</b>: BTC lidera la estructura, las alts rotan en rallies cortos <span>impulsados por narrativa</span> &rarr; pesa la <b>señal de narrativa/sector</b>.</li>
+      <li>Driver dominante: <b>demanda institucional (ETF inflows)</b>, ya no la especulación retail.</li>
+      <li>BTC = <b>activo macro de beta alta</b>, sensible a la Fed / tasas / liquidez &rarr; importan <b>fuerza relativa vs BTC</b> y un <b>gate de régimen macro</b>.</li>
+    </ul>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="num" style="color:var(--p0)">2</div><div class="lbl">Hallazgos P0</div></div>
+    <div class="stat"><div class="num" style="color:var(--p1)">5</div><div class="lbl">Hallazgos P1</div></div>
+    <div class="stat"><div class="num" style="color:var(--p2)">4</div><div class="lbl">Hallazgos P2</div></div>
+    <div class="stat"><div class="num" style="color:var(--accent2)">13</div><div class="lbl">Ideas</div></div>
+    <div class="stat"><div class="num" style="color:var(--free)">11</div><div class="lbl">Ideas a $0</div></div>
+  </div>
+
+  <h2>Hallazgos de la auditoría</h2>
+  <p class="sub">Cada uno verificado contra el código (archivo:línea). Click para expandir. Como el sistema aún no corre en vivo, marqué qué vigilar en los primeros runs.</p>
+
+  <div class="filters" id="filters">
+    <button class="fbtn active" data-f="all">Todos</button>
+    <button class="fbtn" data-f="p0">Solo P0</button>
+    <button class="fbtn" data-f="p1">P1</button>
+    <button class="fbtn" data-f="p2">P2</button>
+    <button class="fbtn" data-f="crypto">Crypto</button>
+    <button class="fbtn" data-f="robust">Robustez</button>
+  </div>
+
+  <div id="findings"></div>
+
+  <h2>Tablero de ideas (crypto-weighted)</h2>
+  <p class="sub">Priorizadas por apalancamiento/coste. <span class="cost c-free" style="display:inline-block">$0</span> = gratis &nbsp; <span class="cost c-paid" style="display:inline-block">$</span> = API de pago.</p>
+  <div id="ideas"></div>
+
+  <h2>MCP / Skills / Connectors recomendados</h2>
+  <p class="sub">Aumentan, no reemplazan, tus collectors actuales. Cablear con el mismo patrón rate-limit + retry que ya usas en <code>crypto_collector.py</code>.</p>
+  <table>
+    <thead><tr><th>Recurso</th><th>Qué aporta</th><th>Coste</th><th>Habilita</th></tr></thead>
+    <tbody id="mcp"></tbody>
+  </table>
+
+  <div class="foot">
+    Revisión de solo lectura · ningún archivo del proyecto fue modificado · no es asesoramiento financiero.<br>
+    Las referencias archivo:línea corresponden al estado del repo al 2026-06-01.
+  </div>
+
+</div>
+
+<script>
+const FINDINGS = [
+  {id:"F1", sev:"p0", cat:"Crypto · datos", tags:["crypto"], cost:"free",
+   title:"Crypto nunca obtiene volumen en el tier gratuito de CoinGecko",
+   loc:"collectors/crypto_collector.py:156  ·  supervisor_agent.py:510-515",
+   issue:"La llamada a market_chart fija <code>interval=daily</code>. Verificado vía web: el plan público/Demo RECHAZA ese parámetro (es exclusivo de Analyst/Lite/Pro/Enterprise) &rarr; la request da error &rarr; <code>_get</code> reintenta 3× &rarr; devuelve <code>{}</code>. Entonces <code>analyze_crypto_node</code> cae al endpoint legacy <code>/ohlc</code>, que NO trae volumen.",
+   impact:"<code>volume_z_score</code>, OBV y VWAP nunca se calculan para crypto en el tier gratis. Toda la ruta 'market_chart con volumen' es código muerto salvo que pagues — justo donde técnico pesa 55%.",
+   fix:"Quitar el parámetro <code>interval</code> por completo: la auto-granularidad da diario para days&gt;90 (o horario en 2-90, que ya agregas a diario). Así el volumen fluye sin pagar."},
+
+  {id:"F2", sev:"p0", cat:"Reweight", tags:["crypto","robust"], cost:"free",
+   title:"El fundamental de crypto (una constante) puede capturar ~20% del composite vía reweighting",
+   loc:"analysis/performance.py:439-445  ·  supervisor_agent.py:530",
+   issue:"<code>fundamental_score</code> de crypto está hardcodeado a 5 (sin señal). En <code>compute_suggested_weights</code>, <code>valid_agents</code> excluye fundamental, pero la línea 439-440 inyecta <code>raw fundamental=0.05</code> y luego TODO se normaliza a suma=1.",
+   impact:"Cuando las correlaciones de técnico y sentimiento son débiles (caen al piso WEIGHT_FLOOR=0.10), la normalización infla el fundamental de 0.05 hasta ~0.20 (20%). Ese 20% multiplica una constante (5), diluyendo las señales reales — peor justo en el régimen ruidoso inicial.",
+   fix:"Excluir fundamental de la normalización en crypto (normalizar tech+sent a 1.0, fundamental=0 duro) O reemplazar la constante por un fundamental real de tokenomics (ver idea A3/A5). Vigilar cuando se acumulen 20 picks y dispare auto_reweight."},
+
+  {id:"F3", sev:"p1", cat:"Crypto · correctitud", tags:["crypto"], cost:"free",
+   title:"Crypto no tiene benchmark &rarr; sin fuerza relativa vs BTC",
+   loc:"supervisor_agent.py:516 (sin benchmark_df) vs :403 (stocks)  ·  benchmark = IWM :265",
+   issue:"Las acciones reciben <code>calculate_indicators(ohlcv, benchmark_df=...)</code> &rarr; beta_vs_spy / corr_vs_spy. Crypto llama <code>calculate_indicators(df)</code> sin benchmark. Además el benchmark global es IWM (acciones), no BTC.",
+   impact:"El factor más importante en crypto — rendimiento RELATIVO a BTC — está ausente. Los agentes incluso referencian <code>beta_vs_spy</code>/<code>corr_vs_spy</code> que para crypto siempre son null.",
+   fix:"Bajar BTC OHLCV una vez y pasarlo como benchmark de las alts &rarr; beta_vs_btc, corr_vs_btc, ranking de fuerza relativa. BTC ya está disponible vía CoinGecko."},
+
+  {id:"F4", sev:"p1", cat:"Prompts de agentes", tags:["crypto"], cost:"free",
+   title:"Prompts stock-céntricos reutilizados tal cual para crypto",
+   loc:"agents/technical_agent.py · sentiment_agent.py · synthesis_agent.py",
+   issue:"Crypto pasa por prompts que hablan de beta SPY, FDA, earnings, Wall Street, sector_exposure y value investors (Wood/Burry/Asness).",
+   impact:"Vocabulario irrelevante o null para crypto; el LLM se ancla en señales ausentes y razona peor.",
+   fix:"Prompts crypto-específicos (fuerza relativa vs BTC, funding/dominancia, narrativa, unlocks). Solo coste de tokens."},
+
+  {id:"F5", sev:"p1", cat:"Screener", tags:["crypto"], cost:"free",
+   title:"Sin exclusión de stablecoins / wrapped / LST",
+   loc:"screeners/crypto_screener.py",
+   issue:"El screening de rank 30-150 incluye USDT/USDC/DAI/stETH/WBTC.",
+   impact:"Cero asimetría de momentum; contaminan los finalistas y desperdician presupuesto de LLM.",
+   fix:"Lista de exclusión + filtro por categoría de CoinGecko."},
+
+  {id:"F6", sev:"p1", cat:"Robustez", tags:["robust"], cost:"free",
+   title:"Una llamada LLM fallida se disfraza de pick neutral",
+   loc:"supervisor_agent.py:434-436 (stock) · 531-534 (crypto)",
+   issue:"El composite usa <code>.get(\"score\", 5)</code>. Si un agente devuelve <code>{\"_error\":...}</code>, el score faltante cae a 5.",
+   impact:"Un análisis roto parece un activo neutral de confianza media en vez de excluirse. En los primeros runs en vivo con keys/quota inestables vas a generar 'picks 5/10' de ruido sin enterarte.",
+   fix:"Propagar <code>_error</code>, excluir del composite/ranking, y mostrarlo en el reporte + alerta."},
+
+  {id:"F7", sev:"p1", cat:"Robustez", tags:["robust"], cost:"free",
+   title:"Solo synthesis-agent tiene modelo de fallback",
+   loc:"config/litellm_config.yaml:52-55",
+   issue:"Existe synthesis &rarr; gpt-4o. fast-agent (Gemini) y mid-agent (Sonnet) no tienen fallback.",
+   impact:"Si cualquiera de esos proveedores falla, esos nodos caen &rarr; (por F6) se convierten en 5s silenciosos.",
+   fix:"Agregar fallbacks para los alias fast/mid. Coste ~$0 (solo se dispara en fallo)."},
+
+  {id:"F8", sev:"p2", cat:"Robustez", tags:["robust"], cost:"free",
+   title:"Parsing de JSON frágil (regex, sin structured output)",
+   loc:"agents/base_agent.py (call_with_json_output)",
+   issue:"Extrae JSON con regex; no usa el modo JSON/structured-output del proveedor.",
+   impact:"JSON malformado &rarr; <code>_error</code> &rarr; degradación silenciosa (F6).",
+   fix:"Usar JSON/structured-output mode donde se soporte (Gemini, OpenAI, tool-use de Anthropic)."},
+
+  {id:"F9", sev:"p2", cat:"Screener", tags:["crypto"], cost:"free",
+   title:"_crypto_momentum_score es solo-precio; el gate any_of es demasiado laxo",
+   loc:"screeners/crypto_screener.py",
+   issue:"El momentum ignora calidad de volumen/liquidez; <code>rsi_below_70</code> en any_of pasa casi siempre.",
+   impact:"Casi todo pasa el filtro; los finalistas no están realmente cribados.",
+   fix:"Añadir calidad de liquidez (volume/mcap) y endurecer el any_of."},
+
+  {id:"F10", sev:"p2", cat:"Backtest", tags:["crypto","robust"], cost:"free",
+   title:"Sesgo de supervivencia + crypto solo buy&hold",
+   loc:"backtesting/backtester.py",
+   issue:"Activos cuyo fetch de precio falla nunca se backtestean &rarr; nunca alimentan el reweighting. Crypto usa <code>/coins/{id}/history</code> (buy&hold), sin stop/target path-dependent como las acciones.",
+   impact:"Los pesos aprendidos se sesgan hacia supervivientes (agrava F2), y la asimetría stop/target de crypto nunca se valida igual que en stocks.",
+   fix:"Registrar fallos de fetch; añadir evaluación path-dependent de stop/target para crypto."},
+
+  {id:"F11", sev:"p2", cat:"Sentimiento · datos", tags:["crypto"], cost:"free",
+   title:"El sentimiento crypto es casi ciego sin API key de NewsAPI",
+   loc:"collectors/news_collector.py",
+   issue:"Solo el RSS de CoinDesk es crypto; el sentimiento por moneda necesita key de NewsAPI; <code>crypto_query</code> es genérico.",
+   impact:"Sentimiento pesa 40% en crypto pero con inputs muy delgados.",
+   fix:"Añadir RSS crypto (The Block, Decrypt, Cointelegraph), plantillas de query por moneda; considerar señal social (idea B4)."}
+];
+
+const IDEAS = [
+  {tier:"Tier A — alto apalancamiento, ~$0", items:[
+    {t:"A1 · Fuerza relativa vs BTC como factor crypto core", cost:"free", addr:"resuelve F3",
+     d:"beta/corr vs BTC + ranking RS. El factor #1 en crypto. <b>Usa datos que ya tienes.</b>"},
+    {t:"A2 · Funding rate + open interest vía ccxt", cost:"free", addr:"señal nueva",
+     d:"Endpoints públicos de Binance/Bybit. Detecta longs masificados / setups de squeeze — la asimetría más limpia del small-cap crypto. <b>MCP: ccxt-mcp.</b>"},
+    {t:"A3 · Riesgo de unlock/vesting vía DefiLlama Unlocks", cost:"free", addr:"reemplaza F2",
+     d:"Un unlock grande cercano = presión de oferta &rarr; reducir tamaño / evitar. <b>Candidato natural para reemplazar la constante-5 del fundamental crypto.</b>"},
+    {t:"A4 · Filtro de exclusión stablecoins/wrapped/LST", cost:"free", addr:"resuelve F5",
+     d:"Lista + categoría. Quita ruido de los finalistas y ahorra presupuesto de LLM."},
+    {t:"A5 · Momentum de TVL on-chain vía DefiLlama", cost:"free", addr:"fundamental real",
+     d:"TVL creciente = uso real. Un 'fundamental' genuino para crypto. API gratis."}
+  ]},
+  {tier:"Tier B — apalancamiento medio", items:[
+    {t:"B1 · Rotación de narrativa/sector vía categorías de CoinGecko", cost:"free", addr:"timely",
+     d:"Qué sector lidera (AI, RWA, DePIN, memes). Junio 2026 es explícitamente un mercado de <b>rotación selectiva por narrativa</b> — muy oportuno. Demo tier."},
+    {t:"B2 · Gate de régimen macro / Fed", cost:"free", addr:"timely",
+     d:"BTC es ahora 'activo macro de beta alta sensible a tasas'. Un flag simple risk-on/off (FRED gratis) para escalar el tamaño de posición."},
+    {t:"B3 · Prompts crypto-específicos", cost:"free", addr:"resuelve F4",
+     d:"Reescribir technical/sentiment/synthesis con vocabulario crypto. Solo coste de tokens."},
+    {t:"B4 · Señal social / mindshare", cost:"paid", addr:"detección temprana",
+     d:"LunarCrush (~$30/mes) o Kaito. Detecta narrativas emergentes antes que el precio. <b>De pago — verificar tarifa actual.</b>"}
+  ]},
+  {tier:"Tier C — arquitectura (inspirado en open-source)", items:[
+    {t:"C1 · Debate Bull/Bear + veto del risk-manager", cost:"free", addr:"patrón TradingAgents",
+     d:"Mejor calibración de convicción. Coste: más llamadas LLM."},
+    {t:"C2 · Memoria de trades con decaimiento + reflexión de pérdidas", cost:"free", addr:"FinMem/Reflexion",
+     d:"Aprender de picks pasados (qué setups fallaron). $0."},
+    {t:"C3 · Rank-IC por régimen + purged walk-forward en el reweighter", cost:"free", addr:"mitiga F2/F10",
+     d:"Aprendizaje de pesos más robusto (Qlib/mlfinlab). $0."},
+    {t:"C4 · Derivados Coinglass (liquidation heatmaps)", cost:"paid", addr:"si ccxt no basta",
+     d:"Solo si el funding/OI vía ccxt resulta insuficiente. <b>Tier de pago.</b>"}
+  ]}
+];
+
+const MCP = [
+  {n:"ccxt-mcp", w:"Funding rates, open interest y OHLCV de 100+ exchanges", c:"free", e:"Idea A2"},
+  {n:"CoinGecko MCP", w:"Datos de mercado + endpoint de categorías", c:"free (Demo)", e:"Idea B1"},
+  {n:"OpenBB MCP / Platform", w:"Datos unificados equities + crypto + macro", c:"free (core)", e:"Idea B2"},
+  {n:"DefiLlama REST", w:"Unlocks/vesting + TVL (sin MCP, REST simple)", c:"free", e:"Ideas A3, A5"}
+];
+
+// render findings
+const fc = document.getElementById("findings");
+FINDINGS.forEach(f=>{
+  const el = document.createElement("div");
+  el.className = "card";
+  el.dataset.sev = f.sev;
+  el.dataset.tags = f.tags.join(" ");
+  el.innerHTML = `
+    <div class="card-head">
+      <span class="badge b-${f.sev}">${f.sev.toUpperCase()}</span>
+      <span class="cat">${f.cat}</span>
+      <span class="card-title">${f.id} · ${f.title}</span>
+      <span class="cost c-${f.cost}">${f.cost==='free'?'$0':'$'}</span>
+      <span class="chev">&#9654;</span>
+    </div>
+    <div class="card-body">
+      <div class="row"><div class="k">Ubicación</div><div class="v loc">${f.loc}</div></div>
+      <div class="row"><div class="k">Problema</div><div class="v">${f.issue}</div></div>
+      <div class="row"><div class="k">Por qué importa</div><div class="v">${f.impact}</div></div>
+      <div class="row"><div class="k">Arreglo sugerido</div><div class="v fix">${f.fix}</div></div>
+    </div>`;
+  el.querySelector(".card-head").addEventListener("click",()=>el.classList.toggle("open"));
+  fc.appendChild(el);
+});
+
+// filters
+document.querySelectorAll("#filters .fbtn").forEach(btn=>{
+  btn.addEventListener("click",()=>{
+    document.querySelectorAll("#filters .fbtn").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active");
+    const f = btn.dataset.f;
+    document.querySelectorAll("#findings .card").forEach(c=>{
+      const show = f==="all" || c.dataset.sev===f || c.dataset.tags.split(" ").includes(f);
+      c.classList.toggle("hidden", !show);
+    });
+  });
+});
+
+// render ideas
+const ic = document.getElementById("ideas");
+IDEAS.forEach(group=>{
+  const h = document.createElement("div");
+  h.className = "tier";
+  h.textContent = group.tier;
+  ic.appendChild(h);
+  group.items.forEach(i=>{
+    const el = document.createElement("div");
+    el.className = "idea";
+    el.innerHTML = `
+      <div class="idea-head">
+        <span class="idea-title">${i.t}</span>
+        <span class="tag">${i.addr}</span>
+        <span class="cost c-${i.cost}">${i.cost==='free'?'$0':'$ pago'}</span>
+      </div>
+      <div class="idea-body">${i.d}</div>`;
+    ic.appendChild(el);
+  });
+});
+
+// render mcp
+const mc = document.getElementById("mcp");
+MCP.forEach(m=>{
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td><b>${m.n}</b></td><td>${m.w}</td>
+    <td><span class="cost c-${m.c.startsWith('free')?'free':'paid'}">${m.c}</span></td><td>${m.e}</td>`;
+  mc.appendChild(tr);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Auditoría de rendimiento — Small-cap scout · 2026-06-02</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --border:#2a3038;
+    --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --accent2:#7ee787;
+    --p0:#ff6b6b; --p1:#ffb454; --p2:#79c0ff; --free:#3fb950; --paid:#d29922;
+    --del:#3d1418; --deltx:#ffb4b4; --add:#10261a; --addtx:#9ff0b3;
+    --shadow:0 4px 18px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.55;font-size:15px}
+  .wrap{max-width:1080px;margin:0 auto;padding:32px 22px 80px}
+  h1{font-size:30px;margin:0 0 6px;letter-spacing:-.5px}
+  h2{font-size:21px;margin:14px 0 6px}
+  h3{font-size:15px;margin:0}
+  .sub{color:var(--muted);margin:0 0 4px}
+  code{background:#10151c;border:1px solid var(--border);border-radius:5px;
+    padding:1px 6px;font-family:"SF Mono",Consolas,Monaco,monospace;font-size:12.5px;color:#a5d6ff}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  .scope{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 6px}
+  .chip{background:var(--panel2);border:1px solid var(--border);border-radius:999px;
+    padding:5px 13px;font-size:12.5px;color:var(--muted)}
+  .chip b{color:var(--text)}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin:22px 0}
+  .stat{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px 16px;text-align:center}
+  .stat .num{font-size:26px;font-weight:700;line-height:1;color:var(--accent2)}
+  .stat .lbl{font-size:11px;color:var(--muted);margin-top:6px;text-transform:uppercase;letter-spacing:.5px}
+
+  /* tabs */
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:22px 0 18px;border-bottom:1px solid var(--border);padding-bottom:0}
+  .tab{background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);
+    padding:10px 16px;font-size:14px;cursor:pointer;transition:.15s;font-weight:600}
+  .tab:hover{color:var(--text)}
+  .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+  .panel-sec{display:none;animation:fade .2s}
+  .panel-sec.active{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+  .macro{background:linear-gradient(135deg,#161b22,#1a2436);border:1px solid var(--border);
+    border-left:3px solid var(--accent);border-radius:12px;padding:16px 20px;margin:18px 0;box-shadow:var(--shadow)}
+  .macro h3{color:var(--accent);margin-bottom:8px}
+  .macro ul{margin:6px 0 0;padding-left:18px}
+  .macro li{margin:4px 0;font-size:13.5px}
+  .macro li span{color:var(--muted)}
+
+  /* filters */
+  .filters{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 18px;align-items:center}
+  .filters .flbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-right:4px}
+  .fbtn{background:var(--panel);border:1px solid var(--border);color:var(--muted);
+    border-radius:8px;padding:6px 13px;font-size:12.5px;cursor:pointer;transition:.15s}
+  .fbtn:hover{border-color:var(--accent);color:var(--text)}
+  .fbtn.active{background:var(--accent);color:#0d1117;border-color:var(--accent);font-weight:600}
+
+  /* cards */
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;
+    margin:12px 0;overflow:hidden;box-shadow:var(--shadow)}
+  .card-head{display:flex;align-items:center;gap:12px;padding:14px 18px;cursor:pointer;user-select:none}
+  .card-head:hover{background:var(--panel2)}
+  .badge{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:6px;white-space:nowrap;letter-spacing:.4px}
+  .b-done{background:rgba(63,185,80,.16);color:var(--free);border:1px solid rgba(63,185,80,.35)}
+  .b-p0{background:rgba(255,107,107,.16);color:var(--p0);border:1px solid rgba(255,107,107,.35)}
+  .b-p1{background:rgba(255,180,84,.16);color:var(--p1);border:1px solid rgba(255,180,84,.35)}
+  .b-p2{background:rgba(121,192,255,.14);color:var(--p2);border:1px solid rgba(121,192,255,.32)}
+  .cat{font-size:11px;color:var(--muted);background:#10151c;border:1px solid var(--border);
+    padding:3px 9px;border-radius:6px;white-space:nowrap}
+  .card-title{flex:1;font-weight:600;font-size:14.5px}
+  .cost{font-size:11px;font-weight:700;padding:3px 9px;border-radius:6px;white-space:nowrap}
+  .c-free{background:rgba(63,185,80,.14);color:var(--free);border:1px solid rgba(63,185,80,.3)}
+  .c-paid{background:rgba(210,153,34,.14);color:var(--paid);border:1px solid rgba(210,153,34,.3)}
+  .chev{color:var(--muted);transition:transform .2s;font-size:13px}
+  .card.open .chev{transform:rotate(90deg)}
+  .card-body{display:none;padding:2px 18px 18px;border-top:1px solid var(--border)}
+  .card.open .card-body{display:block}
+  .row{margin:13px 0 0}
+  .row .k{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:3px}
+  .row .v{font-size:13.8px}
+  .row .v b{color:#fff}
+  .loc{font-family:"SF Mono",Consolas,monospace;font-size:12px;color:#a5d6ff}
+
+  /* diff */
+  .diff{margin-top:8px;border:1px solid var(--border);border-radius:8px;overflow:hidden;
+    font-family:"SF Mono",Consolas,Monaco,monospace;font-size:12px;line-height:1.5}
+  .diff div{padding:2px 12px;white-space:pre-wrap;word-break:break-word}
+  .diff .del{background:var(--del);color:var(--deltx)}
+  .diff .add{background:var(--add);color:var(--addtx)}
+  .diff .del::before{content:"- ";opacity:.6}
+  .diff .add::before{content:"+ ";opacity:.6}
+
+  /* idea */
+  .idea{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:13px 16px;margin:10px 0}
+  .idea-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .idea-title{font-weight:600;font-size:14px;flex:1;min-width:200px}
+  .idea-body{color:var(--muted);font-size:13px;margin-top:7px}
+  .idea-body b{color:var(--text)}
+  .tag{font-size:10.5px;color:var(--accent2);background:rgba(126,231,135,.1);
+    border:1px solid rgba(126,231,135,.25);padding:2px 8px;border-radius:6px}
+  .secttl{margin:26px 0 4px;font-size:14px;color:var(--accent);font-weight:700;
+    text-transform:uppercase;letter-spacing:.6px}
+  .secttl.first{margin-top:8px}
+  .lead{color:var(--muted);font-size:13.5px;margin:2px 0 6px}
+
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+  td b{color:var(--accent)}
+
+  .note{background:#1a1410;border:1px solid #3a2c14;border-left:3px solid var(--paid);
+    border-radius:10px;padding:13px 16px;margin:14px 0;font-size:13px;color:#e8d9b8}
+  .note b{color:#ffd479}
+  .ok{background:#0f1f15;border:1px solid #1f3d28;border-left:3px solid var(--free);
+    border-radius:10px;padding:13px 16px;margin:14px 0;font-size:13px;color:#bfe9c8}
+  .ok b{color:var(--accent2)}
+
+  .foot{margin-top:50px;padding-top:18px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Auditoría de rendimiento — Small-cap scout</h1>
+  <p class="sub">Correcciones aplicadas al pipeline multi-agente + hoja de ruta de mejoras. Foco: maximizar rentabilidad anual buscando asimetría en small-caps y mid-cryptos.</p>
+  <div class="scope">
+    <span class="chip">Alcance: <b>5 fixes seguros aplicados</b></span>
+    <span class="chip">Estado: <b>compila + smoke tests OK</b></span>
+    <span class="chip">Coste de los fixes: <b>$0</b></span>
+    <span class="chip">No ejecutado en vivo: <b>sin API keys aún</b></span>
+    <span class="chip">Fecha: <b>2026-06-02</b></span>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="num">5</div><div class="lbl">Correcciones aplicadas</div></div>
+    <div class="stat"><div class="num">4+1</div><div class="lbl">Ficheros .py + YAML</div></div>
+    <div class="stat"><div class="num">~50%</div><div class="lbl">Menos tokens a Opus</div></div>
+    <div class="stat"><div class="num">~6×</div><div class="lbl">Menos llamadas .info</div></div>
+    <div class="stat"><div class="num">$0</div><div class="lbl">Coste de los cambios</div></div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="resumen">Resumen</button>
+    <button class="tab" data-tab="correcciones">Correcciones (5)</button>
+    <button class="tab" data-tab="pendiente">Decisión pendiente</button>
+    <button class="tab" data-tab="mejoras">Mejoras futuras</button>
+    <button class="tab" data-tab="recursos">Recursos &amp; modelos</button>
+  </div>
+
+  <!-- ============ RESUMEN ============ -->
+  <section class="panel-sec active" id="resumen">
+    <div class="macro">
+      <h3>Qué se hizo y por qué</h3>
+      <ul>
+        <li>Se auditó el pipeline buscando <b>bugs que distorsionan la predicción</b> e <b>ineficiencias de coste/latencia</b>. Se aplicaron <b>5 correcciones seguras</b> (todas de coste $0).</li>
+        <li>Tres eran <b>bugs de predicción silenciosos</b>: la EMA200 nunca se calculaba, el "retorno a 3 meses" medía toda la ventana cargada, y el auto-reweight usaba una correlación frágil ante los outliers típicos de small-cap.</li>
+        <li>Dos eran <b>optimizaciones</b>: el payload a Opus 4.7 (el modelo más caro) se redujo ~50% sin perder señal, y el screener dejó de llamar <code>t.info</code> 150 veces por run.</li>
+        <li>Se <b>respetó la filosofía del sistema</b> (Python calcula los números, los LLM solo interpretan) y el principio de <b>cambios quirúrgicos</b>: cada línea tocada traza a un bug o una mejora pedida.</li>
+        <li>Una mejora (ventana de datos crypto) <b>NO se aplicó</b> porque implica un tradeoff real — se dejó como decisión tuya (pestaña "Decisión pendiente").</li>
+      </ul>
+    </div>
+
+    <div class="ok">
+      <b>Veredicto de arquitectura:</b> no hace falta cambiarla. El patrón <b>screener en Python → 3 agentes en paralelo (fan-out LangGraph) → síntesis con Opus</b> está alineado con el estado del arte (p. ej. <i>TradingAgents</i>, también sobre LangGraph). Las mejoras son <b>aditivas</b>: mejores datos, no otro esqueleto.
+    </div>
+
+    <div class="secttl">El mayor cuello de botella real no es el código: son los datos</div>
+    <p class="lead">yfinance es poco fiable para small-caps (fundamentales incompletos, sin Form 4, sin short interest fino). La mejora #1 es enchufar <b>SEC EDGAR</b> + <b>FINRA short interest</b> — fuentes gratuitas y oficiales. Detalle en "Mejoras futuras".</p>
+
+    <h2>Las 5 correcciones de un vistazo</h2>
+    <table>
+      <tr><th>#</th><th>Corrección</th><th>Tipo</th><th>Fichero</th><th>Impacto</th></tr>
+      <tr><td><b>1</b></td><td>Ventana de datos 6 meses → 1 año</td><td>Bug predicción</td><td>config/watchlist.yaml</td><td>EMA200 ahora calculable</td></tr>
+      <tr><td><b>2</b></td><td>Retorno/Sharpe/drawdown "3m" + fuerza relativa a 63 sesiones</td><td>Bug predicción</td><td>analysis/indicators.py</td><td>Métricas dejan de mentir</td></tr>
+      <tr><td><b>3</b></td><td>Pearson → Spearman en el auto-reweight</td><td>Bug predicción</td><td>analysis/performance.py</td><td>Pesos robustos a homeruns</td></tr>
+      <tr><td><b>4</b></td><td>Payload de síntesis compactado</td><td>Coste</td><td>agents/synthesis_agent.py</td><td>~50% menos tokens a Opus</td></tr>
+      <tr><td><b>5</b></td><td>Screener con fast_info + enriquecido en 2 fases</td><td>Latencia</td><td>screeners/stock_screener.py</td><td>~150 → ~25 llamadas .info</td></tr>
+    </table>
+  </section>
+
+  <!-- ============ CORRECCIONES ============ -->
+  <section class="panel-sec" id="correcciones">
+    <p class="lead">Cada tarjeta incluye el problema, el porqué, la ubicación y el diff real aplicado. Haz clic para expandir.</p>
+
+    <!-- FIX 1 -->
+    <div class="card">
+      <div class="card-head">
+        <span class="badge b-done">APLICADO</span>
+        <span class="cat">bug predicción</span>
+        <span class="card-title">1 · Ventana de datos 6 meses → 1 año (EMA200 calculable)</span>
+        <span class="chev">▶</span>
+      </div>
+      <div class="card-body">
+        <div class="row"><div class="k">Problema</div><div class="v">Con <code>period: "6mo"</code> (~126 sesiones) la <b>EMA200 salía siempre NaN</b>. En consecuencia <code>above_ema200</code> quedaba en <code>None</code> y <code>ema_alignment</code> en <code>"unknown"</code> para TODOS los activos. El agente técnico y la síntesis referencian explícitamente esos campos en sus reglas de scoring.</div></div>
+        <div class="row"><div class="k">Fix</div><div class="v">Subir la ventana de análisis a <b>1 año</b> (~252 sesiones), suficiente para una EMA de 200 periodos. El screener ya usaba <code>period="1y"</code>; ahora el análisis es coherente.</div></div>
+        <div class="row"><div class="k">Ubicación</div><div class="v loc">config/watchlist.yaml → analysis.period</div></div>
+        <div class="diff">
+          <div class="del">  period: "6mo"                   # historia mas larga para detectar breakouts</div>
+          <div class="add">  period: "1y"                    # 1 año => EMA200 calculable (con 6mo salia NaN)</div>
+        </div>
+        <div class="row"><div class="k">Verificado</div><div class="v"><code>above_ema200</code> deja de ser <code>None</code> en un DataFrame sintético de 260 sesiones. (Nota: aumenta ligeramente el rango de descarga de yfinance por ticker, pero el screener ya descargaba 1 año.)</div></div>
+      </div>
+    </div>
+
+    <!-- FIX 2 -->
+    <div class="card">
+      <div class="card-head">
+        <span class="badge b-done">APLICADO</span>
+        <span class="cat">bug predicción</span>
+        <span class="card-title">2 · "Retorno 3m", Sharpe, drawdown y fuerza relativa medían la ventana entera</span>
+        <span class="chev">▶</span>
+      </div>
+      <div class="card-body">
+        <div class="row"><div class="k">Problema</div><div class="v"><code>returns["3mo"]</code> usaba <code>iloc[0]</code> = el primer bar de TODA la ventana cargada. Con 6 meses era un retorno de ~6 meses etiquetado "3mo"; tras el Fix 1, se habría convertido en un retorno de ~12 meses etiquetado "3mo" (el bug <b>empeoraba</b> con la ventana más larga). Además <code>sharpe_3m</code> y <code>max_drawdown_3m</code> operaban sobre la serie completa, y la <b>fuerza relativa vs benchmark</b> restaba retornos de ventanas distintas (activo en una, benchmark en otra).</div></div>
+        <div class="row"><div class="k">Fix</div><div class="v">Anclar "3 meses" a <b>las últimas 63 sesiones</b> bursátiles. El retorno usa <code>iloc[-63]</code>; Sharpe y drawdown usan <code>.tail(63)</code>; y la fuerza relativa mide la <b>misma</b> ventana de 63 sesiones en activo y benchmark (comparación apples-to-apples).</div></div>
+        <div class="row"><div class="k">Ubicación</div><div class="v loc">analysis/indicators.py → calculate_indicators (returns, rel_strength, sharpe/drawdown)</div></div>
+        <div class="diff">
+          <div class="del">"3mo": _safe_round(((price / df["Close"].iloc[0])   - 1) * 100, 2),</div>
+          <div class="add">"3mo": _safe_round(((price / df["Close"].iloc[-63]) - 1) * 100, 2) if len(df) >= 63 else None,</div>
+          <div class="del">if len(bench_close) >= 2 and bench_close.iloc[0] > 0 and returns["3mo"] is not None:</div>
+          <div class="del">    bench_ret = (bench_close.iloc[-1] / bench_close.iloc[0] - 1) * 100</div>
+          <div class="add">if len(bench_close) >= 63 and returns["3mo"] is not None:</div>
+          <div class="add">    bench_start = bench_close.iloc[-63]   # misma ventana que el activo</div>
+          <div class="del">"sharpe_3m":       _sharpe_3m(df["Close"]),</div>
+          <div class="del">"max_drawdown_3m": _max_drawdown(df["Close"]),</div>
+          <div class="add">"sharpe_3m":       _sharpe_3m(df["Close"].tail(63)),</div>
+          <div class="add">"max_drawdown_3m": _max_drawdown(df["Close"].tail(63)),</div>
+        </div>
+        <div class="row"><div class="k">Por qué importa para el scout</div><div class="v"><code>rel_strength_vs_btc_pct</code> es, según las reglas de la síntesis, <b>EL factor número uno en crypto</b>. Si comparaba ventanas desalineadas, premiaba/penalizaba alts por ruido. Igual con el momentum a 3 meses del screener de stocks.</div></div>
+        <div class="row"><div class="k">Verificado</div><div class="v">Serie sintética +100% en 260 sesiones: el "3mo" pasa de reportar <b>100%</b> (ventana completa) a <b>13.6%</b> (63 sesiones reales).</div></div>
+      </div>
+    </div>
+
+    <!-- FIX 3 -->
+    <div class="card">
+      <div class="card-head">
+        <span class="badge b-done">APLICADO</span>
+        <span class="cat">bug predicción</span>
+        <span class="card-title">3 · Pearson → Spearman en la correlación que reparte los pesos</span>
+        <span class="chev">▶</span>
+      </div>
+      <div class="card-body">
+        <div class="row"><div class="k">Problema</div><div class="v">El auto-reweight aprende cuánto peso dar a cada agente (técnico/fundamental/sentimiento) a partir de la <b>correlación entre su score y el retorno real</b>. Usaba <b>Pearson</b> (correlación lineal), que es muy sensible a outliers. En small-cap, <b>un solo homerun (+200%, +400%)</b> domina la correlación y distorsiona el peso resultante — exactamente los aciertos que la filosofía del sistema busca.</div></div>
+        <div class="row"><div class="k">Fix</div><div class="v">Cambiar a <b>Spearman</b> (correlación de rangos): robusta a outliers y capta relaciones monótonas no lineales. Se añadieron <code>_rank</code> (rangos con promedio en empates) y <code>_spearman</code> (= Pearson sobre los rangos). <code>_pearson</code> se conserva porque <code>_spearman</code> lo reutiliza.</div></div>
+        <div class="row"><div class="k">Ubicación</div><div class="v loc">analysis/performance.py → _rank/_spearman (nuevos) + compute_agent_contributions</div></div>
+        <div class="diff">
+          <div class="del">corr = _pearson(scores, rets)</div>
+          <div class="add">corr = _spearman(scores, rets)   # robusto a los homeruns de small-cap</div>
+        </div>
+        <div class="row"><div class="k">Verificado</div><div class="v">Con scores monótonos y un retorno final de +400%: Pearson = <b>0.672</b> (distorsionado) vs Spearman = <b>1.0</b> (capta la relación monótona perfecta). Empates: <code>[1,2,2,3] → [1.0, 2.5, 2.5, 4.0]</code>.</div></div>
+        <div class="row"><div class="k">Efecto en cascada</div><div class="v">Alimenta <code>compute_suggested_weights</code> → <code>auto_reweight</code>. El sistema repartirá el peso del composite con menos sesgo por un único pelotazo. (El umbral de muestra mínima <code>MIN_SAMPLE_REWEIGHT=20</code> sigue protegiendo de reweights prematuros.)</div></div>
+      </div>
+    </div>
+
+    <!-- FIX 4 -->
+    <div class="card">
+      <div class="card-head">
+        <span class="badge b-done">APLICADO</span>
+        <span class="cat">coste</span>
+        <span class="card-title">4 · Payload de síntesis a Opus compactado (~50% menos tokens)</span>
+        <span class="chev">▶</span>
+      </div>
+      <div class="card-body">
+        <div class="row"><div class="k">Problema</div><div class="v">La síntesis enviaba a <b>Opus 4.7</b> (el modelo más caro del sistema) el dict completo de cada activo con <code>json.dumps(..., indent=2)</code>: los 3 sub-dicts de agente <b>anidados enteros</b> — cada uno repitiendo <code>ticker</code>, <code>score</code> y <code>confidence</code> que ya viven a nivel raíz — más toda la indentación. Con hasta 35 activos por run, eso es mucho token de entrada redundante en cada ejecución.</div></div>
+        <div class="row"><div class="k">Fix</div><div class="v">Nueva <code>_compact_analysis</code> por activo: elimina los escalares duplicados y campos internos (<code>currency</code>, <code>sentiment_confidence</code>), y se serializa con <code>separators=(',',':')</code> (sin espacios). <b>Se conserva el 100% del texto cualitativo</b> que Opus necesita para decidir: <code>key_observations</code>, <code>specific_catalysts</code>, <code>reasoning</code>, <code>setup_type</code>, <code>growth_profile</code>, <code>dilution_risk</code>...</div></div>
+        <div class="row"><div class="k">Ubicación</div><div class="v loc">agents/synthesis_agent.py → _compact_analysis (nueva) + synthesize</div></div>
+        <div class="diff">
+          <div class="del">f"{json.dumps(all_analyses, indent=2, default=str)}\n\n"</div>
+          <div class="add">compact_analyses = [_compact_analysis(a) for a in all_analyses]</div>
+          <div class="add">f"{json.dumps(compact_analyses, separators=(',', ':'), default=str)}\n\n"</div>
+        </div>
+        <div class="row"><div class="k">Verificado</div><div class="v">Muestra de un activo: <b>1015 → 510 bytes</b> (~50% menos). Se comprobó que la vista compacta mantiene <code>setup_type</code>, <code>growth_profile</code> y <code>specific_catalysts</code>, y que las claves duplicadas (<code>ticker/score/confidence</code> anidados) desaparecen.</div></div>
+        <div class="row"><div class="k">Nota</div><div class="v">El análisis completo se sigue persistiendo en SQLite vía <code>save_analysis</code> ANTES de la síntesis, así que no se pierde nada en la base de datos: el recorte solo afecta al prompt que viaja a Opus.</div></div>
+      </div>
+    </div>
+
+    <!-- FIX 5 -->
+    <div class="card">
+      <div class="card-head">
+        <span class="badge b-done">APLICADO</span>
+        <span class="cat">latencia</span>
+        <span class="card-title">5 · Screener: fast_info + enriquecido en 2 fases (~150 → ~25 .info)</span>
+        <span class="chev">▶</span>
+      </div>
+      <div class="card-body">
+        <div class="row"><div class="k">Problema</div><div class="v"><code>_fetch_screen_data</code> llamaba a <code>t.info</code> para <b>cada uno de los ~150 tickers</b> del universo, solo para obtener <code>market_cap</code>, <code>sector</code> y <code>name</code>. <code>t.info</code> escanea todo el <i>quoteSummary</i> de Yahoo: es lento y dispara <i>rate-limiting</i> (429).</div></div>
+        <div class="row"><div class="k">Fix</div><div class="v"><b>Fase 1:</b> <code>market_cap</code> vía <code>t.fast_info["market_cap"]</code> (endpoint ligero) para los 150. <b>Fase 2:</b> <code>name</code>/<code>sector</code> se enriquecen con <code>.info</code> <b>solo para los finalistas</b> (~<code>max_candidates=25</code>) — porque el screening (filtros + <code>momentum_score</code>) no usa esos campos, solo los necesita la salida.</div></div>
+        <div class="row"><div class="k">Ubicación</div><div class="v loc">screeners/stock_screener.py → _fetch_screen_data + screen_stocks (fase 2)</div></div>
+        <div class="diff">
+          <div class="del">info = t.info or {}        # llamada pesada × 150 tickers</div>
+          <div class="del">"market_cap": float(info.get("marketCap") or 0),</div>
+          <div class="del">"sector": info.get("sector") or "Unknown",</div>
+          <div class="add">market_cap = float(t.fast_info["market_cap"] or 0)   # ligero × 150</div>
+          <div class="add">"sector": "Unknown",   # enriquecido en fase 2 (solo finalistas)</div>
+          <div class="add"># ... tras seleccionar `final`: pool.map(_enrich_meta, final)  # .info × ~25</div>
+        </div>
+        <div class="row"><div class="k">Impacto</div><div class="v">~6× menos llamadas <code>.info</code> por run → screening notablemente más rápido y con mucho menos riesgo de 429. <code>StockCandidate</code> es mutable (no <code>frozen</code>), así que el enriquecido in-place es seguro (verificado).</div></div>
+        <div class="row"><div class="k">Riesgo asumido</div><div class="v"><code>fast_info["market_cap"]</code> se deriva de <i>shares × precio</i>; para el universo objetivo (small-caps US líquidas, &gt;$2, &gt;500k vol) es fiable. Si a algún ticker le falta market_cap, se descarta — mismo comportamiento que antes cuando <code>.info</code> no traía <code>marketCap</code>.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ DECISIÓN PENDIENTE ============ -->
+  <section class="panel-sec" id="pendiente">
+    <div class="note">
+      <b>Esto NO se aplicó a propósito.</b> Es la única mejora que implica un <b>tradeoff real</b>, no un fix unilateralmente seguro. Como la guía del proyecto pide <i>no decidir en silencio</i> cuando hay tradeoffs, lo dejo a tu elección.
+    </div>
+
+    <div class="card open">
+      <div class="card-head">
+        <span class="badge b-p1">DECIDE TÚ</span>
+        <span class="cat">crypto · datos</span>
+        <span class="card-title">Ventana crypto 90 → 365 días: EMA200 válida vs resolución intradía</span>
+        <span class="chev">▶</span>
+      </div>
+      <div class="card-body">
+        <div class="row"><div class="k">Situación actual</div><div class="v">Crypto descarga <code>market_chart(days=90)</code>. En el free tier de CoinGecko, 2–90 días devuelve datos <b>horarios</b>, que <code>crypto_ohlcv_to_dataframe</code> reagrega a ~90 barras diarias con OHLC intradía real (High/Low de las horas). Pero 90 barras &lt; 200 → la <b>EMA200 es siempre NaN para crypto</b> (mismo síntoma que el Fix 1 corrigió en stocks).</div></div>
+        <div class="row"><div class="k">Opción A — subir a 365 días</div><div class="v"><b>Pro:</b> EMA200 y <code>ema_alignment</code> pasan a ser válidas en crypto. <b>Contra:</b> en free tier, días ≥ 91 devuelve datos <b>diarios</b> (un punto por día) → al reagregar, cada día queda con High = Low = Close, perdiendo el rango intradía. Eso degrada ATR, Bollinger y <code>range_position</code> de crypto.</div></div>
+        <div class="row"><div class="k">Opción B — mantener 90 días</div><div class="v">Conserva OHLC intradía de calidad (mejor ATR / detección de squeeze), pero renuncia a EMA200 en crypto. El sistema ya degrada con elegancia (<code>above_ema200=None</code>).</div></div>
+        <div class="row"><div class="k">Recomendación</div><div class="v">Para un scout de <b>momentum/breakout</b>, la calidad de ATR y squeeze (Opción B) suele pesar más que una media de 200 días, que es una señal lenta poco central en cripto. <b>Sugiero mantener 90</b> salvo que quieras un filtro de tendencia macro por EMA200 — en cuyo caso A. Si lo decides, el cambio es de una línea en 3 sitios de <code>supervisor_agent.py</code> (líneas con <code>days=90</code>).</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ MEJORAS FUTURAS ============ -->
+  <section class="panel-sec" id="mejoras">
+    <p class="lead">Hoja de ruta priorizada. Filtra por prioridad o por coste. La prioridad #1 acordada son los <b>datos de small-cap</b>.</p>
+    <div class="filters">
+      <span class="flbl">Prioridad</span>
+      <button class="fbtn active" data-f="all">Todas</button>
+      <button class="fbtn" data-f="p0">Alta</button>
+      <button class="fbtn" data-f="p1">Media</button>
+      <button class="fbtn" data-f="p2">Baja</button>
+      <span class="flbl" style="margin-left:10px">Coste</span>
+      <button class="fbtn" data-f="free">Gratis</button>
+      <button class="fbtn" data-f="paid">De pago</button>
+    </div>
+
+    <div class="secttl first">A · Datos de small-cap — PRIORIDAD #1 (yfinance no basta)</div>
+    <p class="lead">El límite del sistema no es el código, es la fiabilidad de los fundamentales de small-cap. Estas fuentes son <b>oficiales y gratuitas</b>.</p>
+
+    <div class="idea" data-p="p0" data-c="free">
+      <div class="idea-head"><span class="idea-title">SEC EDGAR REST API — fundamentales reales, gratis</span><span class="badge b-p0">ALTA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> hechos XBRL de cada empresa (ingresos, márgenes, deuda…), historial de filings, frames. Sin API key; 10 req/s; obliga cabecera <code>User-Agent</code> con tu nombre+email. Endpoints: <code>/api/xbrl/companyfacts/CIK{10}.json</code>, <code>/api/xbrl/companyconcept/…</code>, <code>/submissions/CIK….json</code>. <b>Plug-in:</b> alimentar fundamentales fiables al agente fundamental (Sonnet), reemplazando los huecos de yfinance. <a href="https://www.sec.gov/search-filings/edgar-application-programming-interfaces" target="_blank">docs</a></div>
+    </div>
+
+    <div class="idea" data-p="p0" data-c="free">
+      <div class="idea-head"><span class="idea-title">edgartools (dgunning/edgartools) — Form 4, 13F, 10-K/Q en Python</span><span class="badge b-p0">ALTA</span><span class="cost c-free">GRATIS · MIT</span></div>
+      <div class="idea-body"><b>Qué da:</b> wrapper Python sobre EDGAR con objetos tipados/DataFrames para <b>Form 3/4/5 (insider trading)</b>, <b>13F (institucionales)</b> y financieros XBRL. Activo y mantenido. <b>Plug-in:</b> el camino más rápido a insider-buying y entrada institucional sin parsear XBRL crudo — señales clave del scout fundamental. Incluye además un MCP server. <a href="https://github.com/dgunning/edgartools" target="_blank">repo</a></div>
+    </div>
+
+    <div class="idea" data-p="p0" data-c="free">
+      <div class="idea-head"><span class="idea-title">FINRA Equity Short Interest — squeeze setups</span><span class="badge b-p0">ALTA</span><span class="cost c-free">GRATIS*</span></div>
+      <div class="idea-body"><b>Qué da:</b> short interest quincenal por acción. Descarga bulk gratuita; la Query API requiere cuenta FINRA gratuita (token). <b>Plug-in:</b> picos de short interest = combustible de squeeze; el agente fundamental ya tiene reglas para <code>short_pct_float &gt; 0.20</code> pero hoy carece de la fuente — esto la cubre. <a href="https://www.finra.org/finra-data/browse-catalog/equity-short-interest" target="_blank">docs</a></div>
+    </div>
+
+    <div class="idea" data-p="p1" data-c="paid">
+      <div class="idea-head"><span class="idea-title">Financial Datasets API — incluye tickers delisted</span><span class="badge b-p1">MEDIA</span><span class="cost c-paid">FREE TIER*</span></div>
+      <div class="idea-body"><b>Qué da:</b> 27k+ tickers (activos y <b>delisted</b>), statements, insider trades; MCP nativo. Tiene free tier (límites no verificados). <b>Plug-in:</b> alternativa si parsear EDGAR resulta pesado, y útil para el backtester (universo con delisted → menos survivorship bias). <a href="https://www.financialdatasets.ai/" target="_blank">web</a></div>
+    </div>
+
+    <div class="secttl">B · Tokenomics / unlocks de crypto</div>
+    <div class="idea" data-p="p1" data-c="free">
+      <div class="idea-head"><span class="idea-title">DefiLlama endpoints gratuitos — seguir usándolos</span><span class="badge b-p2">BAJA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> TVL, fees, revenue, DEX volume, stablecoins en 350+ cadenas, sin key. <b>Plug-in:</b> mantener <code>/protocols</code>, <code>/tvl</code>, <code>/overview/fees</code> para el fundamental crypto. Confirmado: <code>/emissions</code> (unlocks) es Pro (~$300/mo, HTTP 402) → <b>no</b> apoyarse en él. <a href="https://api-docs.defillama.com/" target="_blank">docs</a></div>
+    </div>
+    <div class="idea" data-p="p2" data-c="paid">
+      <div class="idea-head"><span class="idea-title">CryptoRank — la API de unlocks más barata</span><span class="badge b-p2">BAJA</span><span class="cost c-paid">$99/mo</span></div>
+      <div class="idea-body"><b>Qué da:</b> calendario de vesting/unlocks de 32k+ activos. Sandbox free (100 req/min) pero los endpoints de <b>vesting requieren el plan Advanced ($99/mo)</b>. <b>Plug-in:</b> sustituiría el proxy de dilución actual por un calendario real de unlocks. <a href="https://cryptorank.io/public-api/pricing" target="_blank">pricing</a></div>
+    </div>
+    <div class="idea" data-p="p2" data-c="paid">
+      <div class="idea-head"><span class="idea-title">Tokenomist (ex Token Unlocks)</span><span class="badge b-p2">BAJA</span><span class="cost c-paid">$249.95/mo</span></div>
+      <div class="idea-body"><b>Qué da:</b> schedules de unlock de 500+ tokens. Web con tier free, pero <b>sin acceso API gratis</b> (API desde $249.95/mo). <b>Veredicto:</b> caro para uso programático. <a href="https://tokenomist.ai/" target="_blank">web</a></div>
+    </div>
+    <div class="ok"><b>Recordatorio:</b> el proxy actual de dilución (ratio supply circulante/total de CoinGecko, $0) va en la dirección correcta. Solo merece la pena sustituirlo si contratas un feed real de unlocks — y se enchufa en <code>analysis/crypto_fundamentals.py</code> sin tocar el resto.</div>
+
+    <div class="secttl">C · Arquitectura — comparar, no reescribir</div>
+    <div class="idea" data-p="p1" data-c="free">
+      <div class="idea-head"><span class="idea-title">TauricResearch/TradingAgents — espejo de tu stack</span><span class="badge b-p1">MEDIA</span><span class="cost c-free">GRATIS · Apache-2.0</span></div>
+      <div class="idea-body"><b>Notable:</b> también está <b>construido sobre LangGraph</b> con agentes especializados (fundamental/sentiment/technical/trader/<b>risk</b>) y multi-proveedor. <b>Idea a robar:</b> su <b>capa de gestión de riesgo</b> dedicada — tu síntesis ya hace sizing/stops, pero un nodo de riesgo explícito podría endurecer el control de drawdown. <a href="https://github.com/TauricResearch/TradingAgents" target="_blank">repo</a></div>
+    </div>
+    <div class="idea" data-p="p1" data-c="free">
+      <div class="idea-head"><span class="idea-title">virattt/ai-hedge-fund — referencia de backtester</span><span class="badge b-p2">BAJA</span><span class="cost c-free">GRATIS · MIT</span></div>
+      <div class="idea-body"><b>Notable:</b> agentes-persona + <b>backtester incluido</b>, 13 proveedores LLM. <b>Idea a robar:</b> estructura de su backtester para los puntos de realismo de la sección E. <a href="https://github.com/virattt/ai-hedge-fund" target="_blank">repo</a></div>
+    </div>
+    <div class="idea" data-p="p2" data-c="free">
+      <div class="idea-head"><span class="idea-title">Open-Finance-Lab/AgenticTrading — paper trading</span><span class="badge b-p2">BAJA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Notable:</b> agentes LLM con backtesting + <b>paper trading en Alpaca</b> y baselines de índice. <b>Idea a robar:</b> un modo paper-trading para validar el scout en vivo sin arriesgar capital. <a href="https://github.com/Open-Finance-Lab/AgenticTrading" target="_blank">repo</a></div>
+    </div>
+
+    <div class="secttl">D · Realismo del backtester</div>
+    <div class="idea" data-p="p0" data-c="free">
+      <div class="idea-head"><span class="idea-title">Survivorship bias — incluir delisted en el universo</span><span class="badge b-p1">MEDIA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Problema:</b> backtestear solo tickers vivos hoy infla los resultados (los que quebraron desaparecen). <b>Fix:</b> construir el universo histórico incluyendo <b>delisted</b> (EDGAR y Financial Datasets los cubren). Crítico en small-cap, donde la mortalidad es alta.</div></div>
+    </div>
+    <div class="idea" data-p="p1" data-c="free">
+      <div class="idea-head"><span class="idea-title">Point-in-time fundamentals</span><span class="badge b-p1">MEDIA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Problema:</b> usar fundamentales actuales para fechas pasadas es <i>look-ahead bias</i>. <b>Fix:</b> usar solo hechos <b>a fecha de filing</b>; los timestamps de EDGAR lo permiten de forma nativa.</div></div>
+    </div>
+    <div class="idea" data-p="p1" data-c="free">
+      <div class="idea-head"><span class="idea-title">Costes de transacción + slippage</span><span class="badge b-p1">MEDIA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Problema:</b> el backtester actual asume ejecución sin fricción. <b>Fix:</b> modelar comisión en bps fijos + un proxy de spread; en small-caps los supuestos deben ser <b>más anchos</b> que para el benchmark IWM. Librerías maduras y mantenidas: <b>vectorbt</b> (fees/slippage explícitos en <code>Portfolio.from_signals</code>), <b>zipline-reloaded</b> (PIT + survivorship vía Pipeline/bundles), <b>bt</b> (rebalanceo). Son <b>aditivas</b>; no reemplazan tu backtester multi-horizonte.</div></div>
+    </div>
+
+    <div class="secttl">E · Modelos — A/B solo en el rol fundamental</div>
+    <div class="idea" data-p="p1" data-c="paid">
+      <div class="idea-head"><span class="idea-title">A/B fundamental: Claude Sonnet 4.6 vs Gemini 3 Pro</span><span class="badge b-p1">MEDIA</span><span class="cost c-paid">USO</span></div>
+      <div class="idea-body"><b>Mantener</b> la asignación actual; solo A/B en el agente fundamental. Precios por 1M tokens: <b>Sonnet 4.6</b> ~$3 in / $15 out (~$1.5/$7.5 batch); <b>Gemini 3 Pro</b> ~$2 in / $12 out (3.1 Pro preview similar, batch ~$1/$6). <b>Fit:</b> Sonnet 4.6 tiende a ser más fiable en <b>razonamiento financiero estructurado y seguimiento de herramientas</b>; Gemini 3 Pro es más barato y competitivo en parsing de documentos largos. A/B justo: medir vía <code>compute_agent_contributions</code> (ahora Spearman) qué versión correlaciona mejor con el retorno real del rol fundamental.</div></div>
+    </div>
+  </section>
+
+  <!-- ============ RECURSOS & MODELOS ============ -->
+  <section class="panel-sec" id="recursos">
+    <div class="secttl first">MCP servers verificados (existen y están mantenidos)</div>
+    <p class="lead">Útiles si quieres exponer datos al sistema (o a Claude Code) vía Model Context Protocol. Nota: los basados en yfinance heredan su poca fiabilidad en small-caps; prioriza los de EDGAR para fundamentales.</p>
+    <table>
+      <tr><th>MCP server</th><th>Qué expone</th><th>Notas</th></tr>
+      <tr><td><b>financial-datasets/mcp-server</b></td><td>Statements, precios, noticias</td><td>MIT, activo · requiere API key de Financial Datasets</td></tr>
+      <tr><td><b>edgartools (MCP integrado)</b></td><td>Form 4, 13F, financieros SEC</td><td>Gratis, corpus SEC · el más valioso para fundamentales</td></tr>
+      <tr><td><b>Alex2Yang97/yahoo-finance-mcp</b></td><td>Precios, statements, opciones, news</td><td>Comunidad, mantenido · backend yfinance</td></tr>
+      <tr><td><b>hachecito/yfinance-market-mcp</b></td><td>30 tools: screener, holders, analyst</td><td>Comunidad, actualizado 2026-04 · backend yfinance</td></tr>
+    </table>
+    <p class="lead" style="margin-top:10px">Para descubrir más: lista curada <b>TensorBlock/awesome-mcp-servers</b> (<code>docs/finance--crypto.md</code>).</p>
+
+    <div class="secttl">Resumen de precios de modelos (por 1M tokens)</div>
+    <table>
+      <tr><th>Modelo</th><th>Rol en el sistema</th><th>Input</th><th>Output</th></tr>
+      <tr><td><b>Gemini 3.5 Flash</b></td><td>Técnico + Sentimiento (fast-agent)</td><td colspan="2">tier económico — mantener</td></tr>
+      <tr><td><b>Claude Sonnet 4.6</b></td><td>Fundamental (mid-agent)</td><td>~$3</td><td>~$15</td></tr>
+      <tr><td><b>Gemini 3 Pro</b></td><td>Candidato A/B para fundamental</td><td>~$2</td><td>~$12</td></tr>
+      <tr><td><b>Claude Opus 4.7</b></td><td>Síntesis (synthesis-agent)</td><td colspan="2">tier premium — el Fix 4 reduce ~50% su coste de input</td></tr>
+    </table>
+
+    <div class="note">
+      <b>Transparencia — no verificado</b> (declarado por la investigación, confirma antes de comprometer presupuesto):
+      <ul style="margin:6px 0 0;padding-left:18px">
+        <li>Costes exactos por crédito de los endpoints de unlock de Tokenomist / CryptoRank.</li>
+        <li>Límites concretos del free tier de Financial Datasets API.</li>
+        <li>Alcance exacto del token gratuito de la Query API de FINRA.</li>
+      </ul>
+    </div>
+  </section>
+
+  <div class="foot">
+    Auditoría e implementación generadas el <b>2026-06-02</b>. 5 correcciones aplicadas (compilan + smoke tests deterministas OK); <b>no</b> ejecutadas aún contra APIs/LLMs reales. Recursos verificados vía búsqueda web en junio 2026. Filosofía respetada: Python calcula, los LLM interpretan; cambios quirúrgicos.
+  </div>
+
+</div>
+
+<script>
+  // Tabs
+  document.querySelectorAll('.tab').forEach(function(t){
+    t.addEventListener('click', function(){
+      document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+      document.querySelectorAll('.panel-sec').forEach(x=>x.classList.remove('active'));
+      t.classList.add('active');
+      document.getElementById(t.dataset.tab).classList.add('active');
+      window.scrollTo({top:0,behavior:'smooth'});
+    });
+  });
+
+  // Collapsible cards
+  document.querySelectorAll('.card-head').forEach(function(h){
+    h.addEventListener('click', function(){ h.parentElement.classList.toggle('open'); });
+  });
+
+  // Improvement filters
+  var ideas = Array.prototype.slice.call(document.querySelectorAll('#mejoras .idea'));
+  document.querySelectorAll('#mejoras .fbtn').forEach(function(b){
+    b.addEventListener('click', function(){
+      document.querySelectorAll('#mejoras .fbtn').forEach(x=>x.classList.remove('active'));
+      b.classList.add('active');
+      var f = b.dataset.f;
+      ideas.forEach(function(card){
+        var show = (f==='all') || (card.dataset.p===f) || (card.dataset.c===f);
+        card.classList.toggle('hidden', !show);
+      });
+    });
+  });
+</script>
+</body>
+</html>

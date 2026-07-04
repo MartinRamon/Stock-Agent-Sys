@@ -1,0 +1,171 @@
+# =============================================================
+# UNIVERSO BASE para el screener de small/mid-cap.
+#
+# Esta lista es el "pool inicial". Cada dia el screener filtra
+# de aqui los candidatos que cumplen criterios cuantitativos
+# (market cap, volumen, momentum) antes de pasarlos al LLM.
+#
+# Mantenimiento: anade/quita tickers libremente. Borrar grandes-caps
+# nunca duele (estan filtrados por market cap igualmente). Lo critico
+# es que esten cotizando, activos y con datos en Yahoo Finance.
+#
+# Para crypto NO hay universo estatico: el screener consume directamente
+# CoinGecko /coins/markets filtrando por rank y volumen.
+# =============================================================
+
+# Small/mid-cap USA por sector (~150 tickers). Mezcla de growth,
+# biotech, fintech, semis, EV, AI, espacio, crypto-adjacent.
+stocks_usa:
+  # Tech / SaaS / AI-adjacent
+  - PLTR    # Palantir
+  - U       # Unity Software
+  - PATH    # UiPath
+  - AI      # C3.ai
+  - BBAI    # BigBear.ai
+  - SOUN    # SoundHound AI
+  - SMCI    # Super Micro Computer
+  - APP     # AppLovin
+  - DKNG    # DraftKings
+  - DUOL    # Duolingo
+  - NET     # Cloudflare
+  - DDOG    # Datadog
+  - SNOW    # Snowflake
+  - MDB     # MongoDB
+  - ESTC    # Elastic
+  - GTLB    # GitLab
+  - HUBS    # HubSpot
+  - ZS      # Zscaler
+  - FROG    # JFrog
+  - S       # SentinelOne
+
+  # Semiconductores small/mid cap
+  - ARM     # ARM Holdings
+  - AMBA    # Ambarella
+  - MPWR    # Monolithic Power
+  - ALGM    # Allegro MicroSystems
+  - LSCC    # Lattice Semiconductor
+  - SITM    # SiTime
+  - INDI    # Indie Semiconductor
+  - WOLF    # Wolfspeed
+  - ON      # ON Semiconductor
+  - QRVO    # Qorvo
+
+  # EV / clean energy / batteries
+  - RIVN    # Rivian
+  - LCID    # Lucid
+  - CHPT    # ChargePoint
+  - BLNK    # Blink Charging
+  - ENVX    # Enovix
+  - QS      # QuantumScape
+  - PLUG    # Plug Power
+  - FCEL    # FuelCell Energy
+  - BLDP    # Ballard Power
+  - JOBY    # Joby Aviation
+  - ACHR    # Archer Aviation
+  - EH      # EHang
+
+  # Biotech / pharma growth
+  - CRSP    # CRISPR Therapeutics
+  - NTLA    # Intellia
+  - BEAM    # Beam Therapeutics
+  - SANA    # Sana Biotechnology
+  - VRTX    # Vertex (mid-large pero growth fuerte)
+  - MRNA    # Moderna
+  - BNTX    # BioNTech
+  - SRPT    # Sarepta
+  - EXAS    # Exact Sciences
+  - VEEV    # Veeva Systems
+  - PCVX    # Vaxcyte
+  - RXRX    # Recursion Pharmaceuticals
+  - GH      # Guardant Health
+  - TWST    # Twist Bioscience
+  - LMNR    # Limoneira (small-cap pero distinto sector)
+
+  # Fintech / crypto-adjacent
+  - COIN    # Coinbase
+  - HOOD    # Robinhood
+  - SOFI    # SoFi
+  - AFRM    # Affirm
+  - UPST    # Upstart
+  - LMND    # Lemonade
+  - PYPL    # PayPal (mid-large, scout opportunista)
+  - MARA    # Marathon Digital (BTC miner)
+  - RIOT    # Riot Platforms (BTC miner)
+  - CLSK    # CleanSpark (BTC miner)
+  - HUT     # Hut 8 Mining
+  - BITF    # Bitfarms
+  - IREN    # Iris Energy
+  - MSTR    # MicroStrategy
+
+  # Espacio / defensa / nuevas industrias
+  - RKLB    # Rocket Lab
+  - ASTS    # AST SpaceMobile
+  - LUNR    # Intuitive Machines
+  - SPCE    # Virgin Galactic
+  - KTOS    # Kratos Defense
+  - AVAV    # AeroVironment
+
+  # Retail / consumer disruptive
+  - CVNA    # Carvana
+  - CART    # Instacart
+  - W       # Wayfair
+  - ETSY    # Etsy
+  - WMG     # Warner Music Group
+  - LYFT    # Lyft
+  - ROKU    # Roku
+
+  # Materials / mining (commodities cycle)
+  - MP      # MP Materials (rare earths)
+  - LAC     # Lithium Americas
+  - ALB     # Albemarle
+  # URA es ETF; lo dejamos para benchmark, no como scout target.
+  - NXE     # NexGen Energy
+  - DNN     # Denison Mines
+  - UEC     # Uranium Energy Corp
+
+  # Energy small/mid (volatil)
+  - CIVI    # Civitas Resources
+  - PR      # Permian Resources
+  - SM      # SM Energy
+  - CRC     # California Resources
+
+# Small/mid-cap Europa (BME, Euronext, Xetra, AIM)
+stocks_europe:
+  - AIR.PA     # Airbus (mid-large pero growth)
+  - CAP.PA     # Capgemini
+  - WLN.PA     # Worldline
+  - ALO.PA     # Alstom
+  - ALATA.PA   # Atari
+  - CGG.PA     # CGG
+  - VLA.PA     # Valneva (biotech)
+  - GTT.PA     # GTT (LNG containers)
+  - SOLB.BR    # Solvay
+  - UCB.BR     # UCB
+  - ARGX.BR    # argenx
+  - AED.BR     # Aedifica
+  - GLPG.AS    # Galapagos
+  - PHIA.AS    # Philips
+  - ADYEN.AS   # Adyen
+  - JET2.L     # Jet2 (AIM)
+  - GAW.L      # Games Workshop
+  - GBG.L      # GB Group
+  - BHP.L      # BHP
+  - HFG.DE     # HelloFresh
+  - DHER.DE    # Delivery Hero
+  - SDF.DE     # K+S
+  - SHL.DE     # Siemens Healthineers
+  - PUM.DE     # Puma
+  - CCEP.AS    # Coca-Cola Europacific
+  - LOG.MC     # Logista (BME)
+  - CAF.MC     # CAF (BME)
+  - ANE.MC     # Corporacion Acciona Energias
+  - SLR.MC     # Solaria
+  - GEST.MC    # Grupo Catalana Occidente
+  - GRF.MC     # Grifols
+
+# Benchmarks (NO se analizan; solo se usan para comparar rendimiento)
+benchmarks:
+  spy: SPY        # S&P 500 (large-cap benchmark)
+  iwm: IWM        # Russell 2000 (small-cap benchmark)
+  qqq: QQQ        # Nasdaq 100
+  xbi: XBI        # Biotech ETF

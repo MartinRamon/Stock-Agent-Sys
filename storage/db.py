@@ -1,0 +1,386 @@
+"""
+Capa de persistencia (SQLite via SQLAlchemy).
+
+Tablas:
+  - agent_runs       Una fila por ejecucion del pipeline.
+  - asset_analyses   Una fila por (run, ticker).
+  - top_picks        Top-N picks de cada run con precio de entrada (para backtest).
+  - backtest_results Rendimiento real evaluado N dias despues.
+  - alerts           Alertas generadas (confidence alta o eventos relevantes).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Iterator, Optional
+
+from sqlalchemy import (
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    Index,
+    Integer,
+    String,
+    Text,
+    create_engine,
+    event,
+)
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
+
+logger = logging.getLogger(__name__)
+
+DB_PATH = os.getenv("SQLITE_DB_PATH", "storage/agents.db")
+
+# `check_same_thread=False` permite usar la sesion en hilos de LangGraph (ejecuta
+# en paralelo). `timeout=30` hace que un escritor espere hasta 30s si la BD esta
+# bloqueada en vez de lanzar "database is locked" de inmediato (hasta 8 hilos
+# escriben save_analysis/save_alert a la vez durante el fan-out).
+engine = create_engine(
+    f"sqlite:///{DB_PATH}",
+    echo=False,
+    connect_args={"check_same_thread": False, "timeout": 30},
+    pool_pre_ping=True,
+)
+
+
+@event.listens_for(engine, "connect")
+def _set_sqlite_pragma(dbapi_conn, _connection_record):
+    """WAL permite lectores y un escritor concurrentes (mejor que el rollback
+    journal por defecto, que serializa todo). busy_timeout cubre el caso de
+    multiples escritores en paralelo. synchronous=NORMAL es seguro con WAL."""
+    cursor = dbapi_conn.cursor()
+    try:
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA busy_timeout=30000")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+    finally:
+        cursor.close()
+
+
+Base = declarative_base()
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+
+    id          = Column(Integer, primary_key=True)
+    run_id      = Column(String(36), unique=True, index=True)
+    started_at  = Column(DateTime, default=datetime.utcnow)
+    finished_at = Column(DateTime, nullable=True)
+    status      = Column(String(20))  # running | completed | failed
+    duration_s  = Column(Float, nullable=True)
+    report_path = Column(String(255), nullable=True)
+    error       = Column(Text, nullable=True)
+
+    n_stocks    = Column(Integer, default=0)
+    n_crypto    = Column(Integer, default=0)
+    n_news      = Column(Integer, default=0)
+
+
+class AssetAnalysis(Base):
+    __tablename__ = "asset_analyses"
+
+    id          = Column(Integer, primary_key=True)
+    run_id      = Column(String(36), index=True)
+    analyzed_at = Column(DateTime, default=datetime.utcnow)
+    ticker      = Column(String(20), index=True)
+    asset_type  = Column(String(20))   # stock | crypto
+
+    technical_score    = Column(Float, nullable=True)
+    fundamental_score  = Column(Float, nullable=True)
+    sentiment_score    = Column(Float, nullable=True)
+    composite_score    = Column(Float, nullable=True)
+
+    recommendation = Column(String(20))
+    confidence     = Column(Float)
+
+    technical_data   = Column(Text, nullable=True)
+    fundamental_data = Column(Text, nullable=True)
+    sentiment_data   = Column(Text, nullable=True)
+    synthesis_notes  = Column(Text, nullable=True)
+
+    price_at_analysis = Column(Float, nullable=True)
+
+    __table_args__ = (
+        Index("ix_run_ticker", "run_id", "ticker"),
+        Index("ix_ticker_date", "ticker", "analyzed_at"),
+    )
+
+
+class TopPick(Base):
+    __tablename__ = "top_picks"
+
+    id           = Column(Integer, primary_key=True)
+    run_id       = Column(String(36), index=True)
+    picked_at    = Column(DateTime, default=datetime.utcnow)
+    ticker       = Column(String(20), index=True)
+    asset_type   = Column(String(20))
+    rank         = Column(Integer)
+    composite_score = Column(Float)
+    confidence   = Column(Float)
+    entry_price  = Column(Float)
+    target_price = Column(Float, nullable=True)
+    stop_loss    = Column(Float, nullable=True)
+    time_horizon = Column(String(20), nullable=True)
+    reasoning    = Column(Text)
+    backtested   = Column(Boolean, default=False)
+
+
+class BacktestResult(Base):
+    __tablename__ = "backtest_results"
+
+    id              = Column(Integer, primary_key=True)
+    pick_id         = Column(Integer, index=True)
+    ticker          = Column(String(20), index=True)
+    evaluated_at    = Column(DateTime, default=datetime.utcnow)
+    horizon_days    = Column(Integer, index=True)   # 7, 14, 30, 60, 90
+    days_elapsed    = Column(Integer)                # dias reales desde picked_at
+    entry_price     = Column(Float)
+    exit_price      = Column(Float)
+    return_pct      = Column(Float)              # return REALIZADO (honra stop/target intra-periodo)
+    raw_return_pct  = Column(Float, nullable=True)  # return buy&hold al cierre del horizonte (sin stop)
+    benchmark_pct   = Column(Float, nullable=True)
+    alpha_pct       = Column(Float, nullable=True)
+    hit_target      = Column(Boolean, default=False)
+    hit_stop_loss   = Column(Boolean, default=False)
+
+    __table_args__ = (
+        Index("ix_pick_horizon", "pick_id", "horizon_days"),
+    )
+
+
+class AgentWeights(Base):
+    """
+    Pesos del composite score aprendidos a partir del rendimiento historico.
+    Cada vez que se reajustan, se inserta una fila nueva (no se actualiza la anterior).
+    Esto permite ver la evolucion de los pesos a lo largo del tiempo.
+    """
+    __tablename__ = "agent_weights"
+
+    id                 = Column(Integer, primary_key=True)
+    computed_at        = Column(DateTime, default=datetime.utcnow, index=True)
+    asset_type         = Column(String(20), index=True)   # stock | crypto
+    horizon_days       = Column(Integer)                  # horizonte usado para aprender
+    technical_weight   = Column(Float)
+    fundamental_weight = Column(Float)
+    sentiment_weight   = Column(Float)
+    sample_size        = Column(Integer)                  # n.o de picks usados
+    technical_corr     = Column(Float, nullable=True)     # correlacion score vs return
+    fundamental_corr   = Column(Float, nullable=True)
+    sentiment_corr     = Column(Float, nullable=True)
+    method             = Column(String(30))               # 'correlation' | 'manual'
+    active             = Column(Boolean, default=True)    # solo la mas reciente esta activa
+    notes              = Column(Text, nullable=True)
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+
+    id         = Column(Integer, primary_key=True)
+    run_id     = Column(String(36), index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    ticker     = Column(String(20))
+    severity   = Column(String(10))  # info | warning | critical
+    title      = Column(String(255))
+    message    = Column(Text)
+    acknowledged = Column(Boolean, default=False)
+
+
+# ============================================================
+# Helpers
+# ============================================================
+
+def _existing_columns(table: str) -> set[str]:
+    """Devuelve el conjunto de columnas existentes en `table` (SQLite)."""
+    from sqlalchemy import text
+    with engine.connect() as conn:
+        result = conn.execute(text(f"PRAGMA table_info({table})"))
+        return {row[1] for row in result.fetchall()}
+
+
+def _migrate_sqlite() -> None:
+    """
+    Migracion idempotente para BDs existentes que se crearon antes de
+    incorporar horizon_days a backtest_results.
+    SQLite soporta ALTER TABLE ADD COLUMN sin pegas.
+    """
+    from sqlalchemy import text
+
+    if "backtest_results" not in Base.metadata.tables:
+        return
+
+    cols = _existing_columns("backtest_results")
+    if cols and "horizon_days" not in cols:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "ALTER TABLE backtest_results "
+                "ADD COLUMN horizon_days INTEGER DEFAULT 30"
+            ))
+        logger.info("Migrated backtest_results: added horizon_days column")
+
+    if cols and "raw_return_pct" not in cols:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "ALTER TABLE backtest_results ADD COLUMN raw_return_pct FLOAT"
+            ))
+        logger.info("Migrated backtest_results: added raw_return_pct column")
+
+
+def init_db() -> None:
+    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
+    Base.metadata.create_all(engine)
+    _migrate_sqlite()
+    logger.info("Database initialized at %s", DB_PATH)
+
+
+# ============================================================
+# Helpers de pesos aprendidos
+# ============================================================
+
+# Fallback hardcoded SOLO para cuando get_active_weights se llama sin contexto
+# YAML y aun no hay pesos aprendidos. Debe reflejar la filosofia scout actual
+# (config/watchlist.yaml: stock 50/20/30) y no los pesos blue-chip pre-pivot.
+DEFAULT_WEIGHTS = {
+    "stock":  {"technical": 0.50, "fundamental": 0.20, "sentiment": 0.30},
+    "crypto": {"technical": 0.50, "fundamental": 0.15, "sentiment": 0.35},
+}
+
+
+def get_active_weights(asset_type: str) -> dict:
+    """
+    Devuelve los pesos aprendidos mas recientes para `asset_type`.
+    Si no hay ninguno, devuelve los pesos por defecto.
+    """
+    with get_session() as session:
+        row = (
+            session.query(AgentWeights)
+            .filter_by(asset_type=asset_type, active=True)
+            .order_by(AgentWeights.computed_at.desc())
+            .first()
+        )
+        if row:
+            return {
+                "technical": row.technical_weight,
+                "fundamental": row.fundamental_weight,
+                "sentiment": row.sentiment_weight,
+                "_source": f"learned@{row.computed_at:%Y-%m-%d} (n={row.sample_size})",
+            }
+    # Etiqueta "default_hardcoded" (no "default_yaml"): estos son los defaults
+    # del codigo, NO los del YAML. _resolve_weights distingue por el prefijo
+    # "learned"; cualquier otro valor hace que el supervisor use el YAML.
+    fallback = dict(DEFAULT_WEIGHTS.get(asset_type, DEFAULT_WEIGHTS["stock"]))
+    fallback["_source"] = "default_hardcoded"
+    return fallback
+
+
+def save_weights(
+    asset_type: str,
+    horizon_days: int,
+    technical: float,
+    fundamental: float,
+    sentiment: float,
+    sample_size: int,
+    correlations: dict,
+    method: str = "correlation",
+    notes: str = "",
+) -> None:
+    """Persiste un nuevo set de pesos y desactiva los anteriores del mismo asset_type."""
+    with get_session() as session:
+        session.query(AgentWeights).filter_by(asset_type=asset_type, active=True).update(
+            {"active": False}
+        )
+        session.add(
+            AgentWeights(
+                asset_type=asset_type,
+                horizon_days=horizon_days,
+                technical_weight=technical,
+                fundamental_weight=fundamental,
+                sentiment_weight=sentiment,
+                sample_size=sample_size,
+                technical_corr=correlations.get("technical"),
+                fundamental_corr=correlations.get("fundamental"),
+                sentiment_corr=correlations.get("sentiment"),
+                method=method,
+                active=True,
+                notes=notes,
+            )
+        )
+
+
+@contextmanager
+def get_session() -> Iterator[Session]:
+    session = SessionLocal()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+def save_analysis(
+    run_id: str,
+    ticker: str,
+    asset_type: str,
+    analysis: dict,
+    price: Optional[float] = None,
+) -> None:
+    with get_session() as session:
+        session.add(
+            AssetAnalysis(
+                run_id=run_id,
+                ticker=ticker,
+                asset_type=asset_type,
+                technical_score=analysis.get("technical_score"),
+                fundamental_score=analysis.get("fundamental_score"),
+                sentiment_score=analysis.get("sentiment_score"),
+                composite_score=analysis.get("composite_score"),
+                recommendation=analysis.get("recommendation"),
+                confidence=analysis.get("confidence", 0),
+                technical_data=json.dumps(analysis.get("technical_data", {}), default=str),
+                fundamental_data=json.dumps(analysis.get("fundamental_data", {}), default=str),
+                sentiment_data=json.dumps(analysis.get("sentiment_data", {}), default=str),
+                synthesis_notes=analysis.get("synthesis_notes", ""),
+                price_at_analysis=price,
+            )
+        )
+
+
+def save_alert(run_id: str, ticker: str, severity: str, title: str, message: str) -> None:
+    with get_session() as session:
+        session.add(
+            Alert(
+                run_id=run_id,
+                ticker=ticker,
+                severity=severity,
+                title=title,
+                message=message,
+            )
+        )
+
+
+def get_historical_scores(ticker: str, limit: int = 30) -> list[dict]:
+    with get_session() as session:
+        rows = (
+            session.query(AssetAnalysis)
+            .filter_by(ticker=ticker)
+            .order_by(AssetAnalysis.analyzed_at.desc())
+            .limit(limit)
+            .all()
+        )
+        return [
+            {
+                "date": r.analyzed_at.strftime("%Y-%m-%d"),
+                "composite": r.composite_score,
+                "recommendation": r.recommendation,
+                "price": r.price_at_analysis,
+            }
+            for r in rows
+        ]

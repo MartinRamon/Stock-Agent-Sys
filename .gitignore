@@ -1,0 +1,37 @@
+# Entorno virtual
+.venv/
+venv/
+env/
+
+# Variables y secretos
+.env
+*.env.local
+
+# Bytecode Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Base de datos local
+storage/*.db
+storage/*.db-journal
+
+# Outputs generados
+outputs/reports/*.md
+outputs/reports/*.json
+outputs/backtests/*.json
+outputs/backtests/*.md
+outputs/backtests/*.csv
+
+# Logs
+*.log
+logs/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Sandbox temporal
+sandbox/runs/

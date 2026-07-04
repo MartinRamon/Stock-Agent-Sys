@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Stock Agent System — Code Review &amp; Fixes</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --border:#30363d;
+    --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff;
+    --crit:#f85149; --high:#ff9a3c; --med:#e3b341; --low:#3fb950; --feat:#bc8cff;
+    --shadow:0 1px 0 rgba(0,0,0,.4);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       line-height:1.5;padding-bottom:60px}
+  a{color:var(--accent);text-decoration:none}
+  header{padding:32px 24px 18px;border-bottom:1px solid var(--border);background:linear-gradient(180deg,#11161f,#0d1117)}
+  h1{margin:0 0 6px;font-size:26px;letter-spacing:-.4px}
+  .sub{color:var(--muted);font-size:14px}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 24px}
+  .kpis{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0 0}
+  .kpi{flex:1;min-width:120px;background:var(--panel);border:1px solid var(--border);
+       border-radius:10px;padding:14px 16px}
+  .kpi .n{font-size:26px;font-weight:700}
+  .kpi .l{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  .kpi.crit .n{color:var(--crit)} .kpi.high .n{color:var(--high)}
+  .kpi.med .n{color:var(--med)} .kpi.low .n{color:var(--low)}
+
+  .controls{position:sticky;top:0;z-index:5;background:rgba(13,17,23,.92);
+            backdrop-filter:blur(6px);border-bottom:1px solid var(--border);
+            padding:14px 24px;margin-top:18px}
+  .controls .row{max-width:1080px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .chip{cursor:pointer;user-select:none;border:1px solid var(--border);background:var(--panel);
+        color:var(--text);border-radius:999px;padding:6px 13px;font-size:13px;transition:.15s}
+  .chip:hover{border-color:var(--accent)}
+  .chip.active{background:var(--accent);border-color:var(--accent);color:#04101f;font-weight:600}
+  .chip.sev-crit.active{background:var(--crit);border-color:var(--crit);color:#1a0000}
+  .chip.sev-high.active{background:var(--high);border-color:var(--high);color:#241200}
+  .chip.sev-med.active{background:var(--med);border-color:var(--med);color:#211c00}
+  .chip.sev-low.active{background:var(--low);border-color:var(--low);color:#031200}
+  input[type=search]{flex:1;min-width:180px;background:var(--panel);border:1px solid var(--border);
+        color:var(--text);border-radius:8px;padding:7px 12px;font-size:13px}
+  .label{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;margin-right:2px}
+
+  main{max-width:1080px;margin:0 auto;padding:24px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;
+        padding:18px 20px;margin-bottom:16px;border-left:4px solid var(--border)}
+  .card.crit{border-left-color:var(--crit)} .card.high{border-left-color:var(--high)}
+  .card.med{border-left-color:var(--med)} .card.low{border-left-color:var(--low)}
+  .card h3{margin:0 0 4px;font-size:17px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .badge{font-size:11px;font-weight:700;padding:2px 9px;border-radius:999px;text-transform:uppercase;letter-spacing:.4px}
+  .b-crit{background:rgba(248,81,73,.18);color:var(--crit)}
+  .b-high{background:rgba(255,154,60,.18);color:var(--high)}
+  .b-med{background:rgba(227,179,65,.18);color:var(--med)}
+  .b-low{background:rgba(63,185,80,.18);color:var(--low)}
+  .cat{font-size:11px;color:var(--muted);border:1px solid var(--border);border-radius:6px;padding:2px 8px}
+  .loc{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;color:var(--accent);
+       background:var(--panel2);padding:2px 7px;border-radius:6px}
+  .card .block{margin-top:12px}
+  .card .block .t{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:3px}
+  .card .block.fix .t{color:var(--low)}
+  .card p{margin:0;font-size:14px}
+  code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px;
+       background:var(--panel2);padding:1px 5px;border-radius:5px;color:#ffd9a8}
+  .sec-title{font-size:20px;margin:34px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+  .feat{border-left-color:var(--feat)!important}
+  .feat .badge{background:rgba(188,140,255,.18);color:var(--feat)}
+  .impact{font-size:11px;color:var(--muted)}
+  .empty{display:none;text-align:center;color:var(--muted);padding:40px}
+  footer{max-width:1080px;margin:0 auto;padding:0 24px;color:var(--muted);font-size:12.5px}
+  .ok{color:var(--low);font-weight:600}
+  .note{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 18px;margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Stock Agent System — Code Review &amp; Fixes</h1>
+    <div class="sub">Revisión de bugs que dañaban predicciones + correcciones aplicadas · 12 issues resueltos · 2026-06-01</div>
+    <div class="kpis">
+      <div class="kpi"><div class="n">12</div><div class="l">Issues fixed</div></div>
+      <div class="kpi crit"><div class="n">2</div><div class="l">Critical</div></div>
+      <div class="kpi high"><div class="n">4</div><div class="l">High</div></div>
+      <div class="kpi med"><div class="n">4</div><div class="l">Medium</div></div>
+      <div class="kpi low"><div class="n">2</div><div class="l">Low</div></div>
+    </div>
+  </div>
+</header>
+
+<div class="controls">
+  <div class="row">
+    <span class="label">Severidad</span>
+    <span class="chip active" data-filter="sev" data-val="all">Todas</span>
+    <span class="chip sev-crit" data-filter="sev" data-val="crit">Critical</span>
+    <span class="chip sev-high" data-filter="sev" data-val="high">High</span>
+    <span class="chip sev-med" data-filter="sev" data-val="med">Medium</span>
+    <span class="chip sev-low" data-filter="sev" data-val="low">Low</span>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <span class="label">Categoría</span>
+    <span class="chip active" data-filter="cat" data-val="all">Todas</span>
+    <span class="chip" data-filter="cat" data-val="prediction">Prediction logic</span>
+    <span class="chip" data-filter="cat" data-val="backtest">Backtest correctness</span>
+    <span class="chip" data-filter="cat" data-val="data">Data quality</span>
+    <span class="chip" data-filter="cat" data-val="robustness">Robustness</span>
+    <span class="chip" data-filter="cat" data-val="docs">Docs</span>
+    <input type="search" id="q" placeholder="Buscar (fichero, palabra clave)…">
+  </div>
+</div>
+
+<main id="list">
+
+  <!-- 1 -->
+  <div class="card crit" data-sev="crit" data-cat="prediction">
+    <h3><span class="badge b-crit">Critical</span> La recomendación ignoraba el composite score
+        <span class="cat">Prediction logic</span></h3>
+    <div><span class="loc">agents/supervisor_agent.py:462 · :552</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p>El composite se calculaba con los 3 agentes ponderados (<code>technical·0.50 + fundamental·0.20 + sentiment·0.30</code>), pero <code>recommendation</code> se asignaba con <code>tech.get("signal")</code> — solo el agente técnico. Fundamental y sentimiento afectaban al ranking pero NUNCA a la decisión buy/hold/sell ni a las alertas.</p></div>
+    <div class="block"><div class="t">Por qué dañaba las predicciones</div>
+      <p>Una acción con técnico fuerte pero fundamental y sentimiento pésimos podía emitir <code>strong_buy</code>. El 50% de la señal (fund+sent) era decorativo para la recomendación.</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p>La recomendación deriva ahora del composite con <code>_signal_from_score(composite)</code> (helper ya existente), con fallback al signal técnico. Aplicado en stock y crypto.</p></div>
+  </div>
+
+  <!-- 2 -->
+  <div class="card crit" data-sev="crit" data-cat="backtest">
+    <h3><span class="badge b-crit">Critical</span> El backtester ignoraba el stop-loss intra-periodo
+        <span class="cat">Backtest correctness</span></h3>
+    <div><span class="loc">backtesting/backtester.py · run_pending_backtests</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p><code>return_pct</code> usaba SIEMPRE el precio al cierre del horizonte. <code>_path_hit_flags</code> ya detectaba si el precio tocó el stop/target intra-periodo, pero esos flags no afectaban al retorno calculado.</p></div>
+    <div class="block"><div class="t">Por qué dañaba las predicciones</div>
+      <p>Un pick que cae a −40% (stop saltado) y rebota a −5% al cierre se contabilizaba como −5%. El backtest sobreestimaba la estrategia, y el auto-reweighting aprende de esos retornos → pesos sesgados.</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p>Nuevo <code>return_pct</code> REALIZADO: si el path tocó stop → sale en stop; si tocó target → sale en target; ambos → asume stop primero (conservador, no se puede saber el orden con velas diarias). Se guarda además <code>raw_return_pct</code> (buy&amp;hold) en columna nueva + migración SQLite. Alpha se recalcula sobre el realizado.</p></div>
+  </div>
+
+  <!-- 3 -->
+  <div class="card high" data-sev="high" data-cat="data">
+    <h3><span class="badge b-high">High</span> <code>debt_to_equity</code>: porcentaje vs ratio
+        <span class="cat">Data quality / Prediction</span></h3>
+    <div><span class="loc">collectors/stock_collector.py:81 · agents/fundamental_agent.py</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p>yfinance devuelve <code>debtToEquity</code> como PORCENTAJE (150 = 1.5x), pero el prompt del FundamentalAgent penaliza <code>debt_to_equity &gt; 5</code>. Casi cualquier empresa con algo de deuda (50, 80, 120…) superaba el umbral.</p></div>
+    <div class="block"><div class="t">Por qué dañaba las predicciones</div>
+      <p>Penalización sistemática del score fundamental por apalancamiento inexistente → buenas growth con deuda normal infravaloradas.</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p>Nuevo helper <code>_debt_to_equity_ratio()</code> normaliza dividiendo /100 (150 → 1.5). Añadida sección UNIDADES al prompt fijando que D/E es ratio (5 = 500%) y el resto de métricas son fracción.</p></div>
+  </div>
+
+  <!-- 4 -->
+  <div class="card high" data-sev="high" data-cat="prediction">
+    <h3><span class="badge b-high">High</span> Sentimiento crypto con noticias genéricas idénticas
+        <span class="cat">Prediction logic</span></h3>
+    <div><span class="loc">agents/supervisor_agent.py:356 · collectors/news_collector.py</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p>Cada moneda recibía la MISMA lista <code>raw_news["crypto_specific"]</code>. El parámetro <code>coins</code> de <code>fetch_all_news</code> existía pero no se usaba → sentimiento idéntico para todas las cryptos.</p></div>
+    <div class="block"><div class="t">Por qué dañaba las predicciones</div>
+      <p>El SentimentAgent no podía distinguir una moneda con catalizador propio de otra sin noticias: misma señal de sentimiento para activos muy distintos.</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p><code>fetch_all_news</code> ahora consulta noticias por moneda (<code>coin_specific</code>, con <code>_coin_query</code> + cuota propia <code>max_coin_queries</code>). El supervisor pasa a cada coin sus noticias + 3 titulares cripto generales de contexto, y envía <code>coin_names</code>.</p></div>
+  </div>
+
+  <!-- 5 -->
+  <div class="card high" data-sev="high" data-cat="backtest">
+    <h3><span class="badge b-high">High</span> Entry price 0.0 contaminaba el backtest
+        <span class="cat">Backtest correctness</span></h3>
+    <div><span class="loc">agents/supervisor_agent.py · synthesis_node</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p><code>entry = price_map.get(ticker) or 0.0</code>: si faltaba el precio, el pick se guardaba con <code>entry_price=0.0</code>.</p></div>
+    <div class="block"><div class="t">Por qué dañaba las predicciones</div>
+      <p>El backtester calcula <code>(exit/entry − 1)·100</code>: con entry=0 → división por cero / retornos absurdos que envenenan las estadísticas y el reweighting.</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p>Si no hay precio de entrada válido (&gt;0) el pick se omite del guardado con un warning, en vez de persistir un 0.0 tóxico.</p></div>
+  </div>
+
+  <!-- 6 -->
+  <div class="card high" data-sev="high" data-cat="data">
+    <h3><span class="badge b-high">High</span> Optimizador E2B: pesos asignados al ticker equivocado
+        <span class="cat">Correctness</span></h3>
+    <div><span class="loc">sandbox/e2b_runner.py · quick_portfolio_optimization</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p><code>yf.download(tickers)["Close"]</code> ORDENA las columnas alfabéticamente (y puede descartar tickers sin datos). El resultado etiquetaba <code>"ticker": tickers</code> (orden original) junto a <code>weights</code>/<code>mu</code> (orden alfabético) → mezcla de etiquetas.</p></div>
+    <div class="block"><div class="t">Por qué importaba</div>
+      <p>La tabla de pesos sugeridos podía recomendar el peso de AAPL etiquetado como TSLA. Además, si yfinance descartaba un ticker, había mismatch de shape.</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p>Todo se alinea ahora al orden real de columnas (<code>cols</code>): <code>ones</code>/<code>weights</code>/tabla usan <code>cols</code>; <code>dropna(axis=1)</code> elimina tickers sin datos; single-ticker conserva su nombre.</p></div>
+  </div>
+
+  <!-- 7 -->
+  <div class="card med" data-sev="med" data-cat="prediction">
+    <h3><span class="badge b-med">Medium</span> Pesos por defecto obsoletos en BD
+        <span class="cat">Prediction logic</span></h3>
+    <div><span class="loc">storage/db.py · DEFAULT_WEIGHTS · get_active_weights</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p><code>DEFAULT_WEIGHTS["stock"]</code> era 35/40/25 (pre-pivot blue-chip), contradiciendo el YAML scout 50/20/30, y se etiquetaba <code>"default_yaml"</code> (engañoso: son hardcoded, no del YAML).</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p>Defaults de stock actualizados a 50/20/30 (coherentes con la filosofía scout). Etiqueta renombrada a <code>default_hardcoded</code>; <code>_resolve_weights</code> sigue usando el YAML salvo que haya pesos <code>learned</code>.</p></div>
+  </div>
+
+  <!-- 8 -->
+  <div class="card med" data-sev="med" data-cat="robustness">
+    <h3><span class="badge b-med">Medium</span> SQLite sin busy-timeout ni WAL (escrituras concurrentes)
+        <span class="cat">Robustness</span></h3>
+    <div><span class="loc">storage/db.py · engine</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p>Hasta 8 hilos de LangGraph escriben <code>save_analysis</code>/<code>save_alert</code> en paralelo durante el fan-out, pero el engine no tenía timeout ni WAL → riesgo de <code>database is locked</code>.</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p><code>connect_args timeout=30</code> + listener <code>connect</code> que activa <code>journal_mode=WAL</code>, <code>busy_timeout=30000</code> y <code>synchronous=NORMAL</code> (lectores + un escritor concurrentes).</p></div>
+  </div>
+
+  <!-- 9 -->
+  <div class="card med" data-sev="med" data-cat="robustness">
+    <h3><span class="badge b-med">Medium</span> Cache de LiteLLM de 10 min → picks obsoletos en re-runs
+        <span class="cat">Robustness</span></h3>
+    <div><span class="loc">config/litellm_config.yaml</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p><code>cache: true, ttl: 600</code>. El pipeline corre 1×/día (no hay prompts idénticos dentro del TTL que se beneficien), pero al re-ejecutar manualmente tras un fallo devolvía análisis CACHEADOS en vez de datos frescos.</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p>Cache de respuestas desactivado (<code>cache: false</code>) con comentario: si se reactiva, usar TTL ≤120s solo para deduplicar reintentos.</p></div>
+  </div>
+
+  <!-- 10 -->
+  <div class="card med" data-sev="med" data-cat="data">
+    <h3><span class="badge b-med">Medium</span> Feeds RSS muertos (Reuters / FT)
+        <span class="cat">Data quality</span></h3>
+    <div><span class="loc">collectors/news_collector.py · RSS_FEEDS</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p><code>feeds.reuters.com</code> y el RSS de mercados de FT fueron discontinuados → devolvían 404/HTML, gastando requests y logueando warnings en cada run.</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p>Eliminados los dos feeds muertos; se conservan seeking_alpha, coindesk, marketwatch, cnbc. <code>_parse_feed</code> ya tolera fallos del resto.</p></div>
+  </div>
+
+  <!-- 11 -->
+  <div class="card low" data-sev="low" data-cat="backtest">
+    <h3><span class="badge b-low">Low</span> Mediana incorrecta + breakeven contado como pérdida
+        <span class="cat">Backtest stats</span></h3>
+    <div><span class="loc">analysis/performance.py · compute_horizon_stats</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p><code>sorted(rets)[len(rets)//2]</code> no es la mediana real con n par. <code>losses = [r ≤ 0]</code> metía los breakeven (=0) como pérdidas, acercando <code>avg_loser</code> a 0 e inflando el winner/loser ratio.</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p><code>statistics.median(rets)</code> y <code>losses = [r &lt; 0]</code> (estricto). El breakeven ya no cuenta como pérdida.</p></div>
+  </div>
+
+  <!-- 12 -->
+  <div class="card low" data-sev="low" data-cat="docs">
+    <h3><span class="badge b-low">Low</span> Docs contradecían el pin real de numpy
+        <span class="cat">Docs</span></h3>
+    <div><span class="loc">README.md:324 · HANDOFF.md:42 · HANDOFF.md:460</span></div>
+    <div class="block"><div class="t">Qué fallaba</div>
+      <p>Los docs decían <code>numpy&lt;2.0</code> pinned, pero <code>requirements.txt</code> exige <code>numpy&gt;=2.2.6,&lt;3</code> (la beta <code>pandas-ta 0.4.71b0</code> requiere numpy 2.x). Un lector siguiendo los docs bajaría numpy y rompería la instalación.</p></div>
+    <div class="block fix"><div class="t">Fix aplicado</div>
+      <p>Las 3 entradas actualizadas a <code>numpy&gt;=2.2.6 + pandas-ta&gt;=0.4.71b0</code>, aclarando que el viejo error <code>cannot import NaN</code> venía de la pandas-ta antigua y NO hay que bajar numpy.</p></div>
+  </div>
+
+  <div class="empty" id="empty">Sin resultados con estos filtros.</div>
+
+  <!-- ===== Feature suggestions ===== -->
+  <h2 class="sec-title">Ideas para mejorar las predicciones (no implementadas)</h2>
+
+  <div class="card feat" data-sev="none" data-cat="prediction">
+    <h3><span class="badge">Feature</span> Calibración de la confidence (Platt / isotónica)</h3>
+    <div class="block"><p>Ya calculas <code>compute_calibration</code> (buckets de win-rate vs confidence). Cierra el bucle: ajusta una curva de calibración walk-forward y reescala la confidence reportada para que “80%” signifique de verdad ~80% de aciertos. Mejora el sizing y las alertas de alta confianza.</p>
+    <div class="impact">Impacto: alto · Esfuerzo: medio · Reutiliza infraestructura existente</div></div>
+  </div>
+
+  <div class="card feat" data-sev="none" data-cat="prediction">
+    <h3><span class="badge">Feature</span> Position sizing por confidence × asimetría (Kelly-lite)</h3>
+    <div class="block"><p>En vez de un cap fijo del 5%, deriva el tamaño de posición de <code>confidence</code> y <code>asymmetry_ratio</code> con una fracción de Kelly recortada. Alinea el capital con la convicción real del sistema y la filosofía scout (apostar más fuerte en las asimetrías más limpias).</p>
+    <div class="impact">Impacto: alto · Esfuerzo: bajo</div></div>
+  </div>
+
+  <div class="card feat" data-sev="none" data-cat="prediction">
+    <h3><span class="badge">Feature</span> Desacuerdo entre agentes como señal (abstención)</h3>
+    <div class="block"><p>Cuando técnico, fundamental y sentimiento divergen mucho (alta varianza de scores), el pick es ruidoso. Añade un flag de “dispersión” y baja confidence o exclúyelo del top-N. El backtest puede confirmar si los picks de bajo desacuerdo rinden mejor.</p>
+    <div class="impact">Impacto: medio-alto · Esfuerzo: bajo</div></div>
+  </div>
+
+  <div class="card feat" data-sev="none" data-cat="data">
+    <h3><span class="badge">Feature</span> Decaimiento temporal de las noticias en sentimiento</h3>
+    <div class="block"><p>Pondera los artículos por recencia (una noticia de hace 3h pesa más que una de hace 3 días) usando el campo <code>published</code> que ya recoges. Evita que titulares viejos dominen el sentimiento de un small-cap con catalizador reciente.</p>
+    <div class="impact">Impacto: medio · Esfuerzo: bajo</div></div>
+  </div>
+
+  <div class="card feat" data-sev="none" data-cat="backtest">
+    <h3><span class="badge">Feature</span> Modelo de slippage/liquidez en el backtest</h3>
+    <div class="block"><p>En small-caps el spread y el impacto de mercado son reales. Aplica un coste de entrada/salida en función de <code>min_avg_volume</code> y el tamaño de posición. Hace los retornos del backtester mucho más honestos para activos poco líquidos.</p>
+    <div class="impact">Impacto: medio · Esfuerzo: medio</div></div>
+  </div>
+
+  <div class="card feat" data-sev="none" data-cat="backtest">
+    <h3><span class="badge">Feature</span> Reweighting consciente del régimen / sector</h3>
+    <div class="block"><p>El auto-reweight es global por asset_type. Segmenta por régimen macro (risk-on/off) o sector: la importancia del técnico vs fundamental cambia entre un rally de biotech y una corrección. Requiere más muestras, pero el esquema de correlaciones ya está.</p>
+    <div class="impact">Impacto: alto · Esfuerzo: alto (necesita histórico)</div></div>
+  </div>
+
+</main>
+
+<footer>
+  <div class="note">
+    <span class="ok">✓ Verificado</span> — Los 8 ficheros Python editados pasan <code>py_compile</code> y se importan sin errores.
+    Smoke-test: <code>_debt_to_equity_ratio(150) → 1.5</code>, <code>_signal_from_score(7.2) → buy</code>.
+    Sistema pre-launch (sin datos en <code>storage/agents.db</code>): la migración añade <code>raw_return_pct</code> automáticamente en el próximo <code>init_db()</code>.
+  </div>
+  <p style="margin-top:14px">Ficheros tocados: <code>agents/supervisor_agent.py</code>, <code>agents/fundamental_agent.py</code>,
+  <code>collectors/news_collector.py</code>, <code>collectors/stock_collector.py</code>,
+  <code>backtesting/backtester.py</code>, <code>storage/db.py</code>, <code>sandbox/e2b_runner.py</code>,
+  <code>analysis/performance.py</code>, <code>config/litellm_config.yaml</code>, <code>README.md</code>, <code>HANDOFF.md</code>.</p>
+</footer>
+
+<script>
+  const state = {sev:"all", cat:"all", q:""};
+  const cards = [...document.querySelectorAll('#list .card:not(.feat)')];
+  const featCards = [...document.querySelectorAll('#list .card.feat')];
+  const empty = document.getElementById('empty');
+
+  function apply(){
+    let visible = 0;
+    cards.forEach(c=>{
+      const okSev = state.sev==="all" || c.dataset.sev===state.sev;
+      const okCat = state.cat==="all" || c.dataset.cat===state.cat;
+      const okQ   = !state.q || c.textContent.toLowerCase().includes(state.q);
+      const show = okSev && okCat && okQ;
+      c.style.display = show ? "" : "none";
+      if(show) visible++;
+    });
+    // Las features solo respetan categoría y búsqueda (no severidad)
+    featCards.forEach(c=>{
+      const okCat = state.cat==="all" || c.dataset.cat===state.cat;
+      const okQ   = !state.q || c.textContent.toLowerCase().includes(state.q);
+      // si se filtra por una severidad concreta, ocultamos features
+      const show = state.sev==="all" && okCat && okQ;
+      c.style.display = show ? "" : "none";
+    });
+    empty.style.display = visible===0 ? "block" : "none";
+  }
+
+  document.querySelectorAll('.chip').forEach(chip=>{
+    chip.addEventListener('click',()=>{
+      const f = chip.dataset.filter, v = chip.dataset.val;
+      document.querySelectorAll(`.chip[data-filter="${f}"]`).forEach(c=>c.classList.remove('active'));
+      chip.classList.add('active');
+      state[f] = v;
+      apply();
+    });
+  });
+  document.getElementById('q').addEventListener('input',e=>{
+    state.q = e.target.value.trim().toLowerCase();
+    apply();
+  });
+  apply();
+</script>
+</body>
+</html>

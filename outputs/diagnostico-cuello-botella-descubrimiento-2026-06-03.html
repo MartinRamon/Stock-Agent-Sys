@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cuello de botella de descubrimiento — Small-cap scout · 2026-06-03</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --border:#2a3038;
+    --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --accent2:#7ee787;
+    --p0:#ff6b6b; --p1:#ffb454; --p2:#79c0ff; --free:#3fb950; --paid:#d29922;
+    --del:#3d1418; --deltx:#ffb4b4; --add:#10261a; --addtx:#9ff0b3;
+    --shadow:0 4px 18px rgba(0,0,0,.45);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.55;font-size:15px}
+  .wrap{max-width:1080px;margin:0 auto;padding:32px 22px 80px}
+  h1{font-size:30px;margin:0 0 6px;letter-spacing:-.5px}
+  h2{font-size:21px;margin:14px 0 6px}
+  h3{font-size:15px;margin:0}
+  .sub{color:var(--muted);margin:0 0 4px}
+  code{background:#10151c;border:1px solid var(--border);border-radius:5px;
+    padding:1px 6px;font-family:"SF Mono",Consolas,Monaco,monospace;font-size:12.5px;color:#a5d6ff}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  .scope{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 6px}
+  .chip{background:var(--panel2);border:1px solid var(--border);border-radius:999px;
+    padding:5px 13px;font-size:12.5px;color:var(--muted)}
+  .chip b{color:var(--text)}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin:22px 0}
+  .stat{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:14px 16px;text-align:center}
+  .stat .num{font-size:26px;font-weight:700;line-height:1;color:var(--accent2)}
+  .stat .num.warn{color:var(--p1)} .stat .num.bad{color:var(--p0)}
+  .stat .lbl{font-size:11px;color:var(--muted);margin-top:6px;text-transform:uppercase;letter-spacing:.5px}
+
+  /* tabs */
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:22px 0 18px;border-bottom:1px solid var(--border);padding-bottom:0}
+  .tab{background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);
+    padding:10px 16px;font-size:14px;cursor:pointer;transition:.15s;font-weight:600}
+  .tab:hover{color:var(--text)}
+  .tab.active{color:var(--accent);border-bottom-color:var(--accent)}
+  .panel-sec{display:none;animation:fade .2s}
+  .panel-sec.active{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+  .macro{background:linear-gradient(135deg,#161b22,#1a2436);border:1px solid var(--border);
+    border-left:3px solid var(--accent);border-radius:12px;padding:16px 20px;margin:18px 0;box-shadow:var(--shadow)}
+  .macro h3{color:var(--accent);margin-bottom:8px}
+  .macro ul{margin:6px 0 0;padding-left:18px}
+  .macro li{margin:5px 0;font-size:13.5px}
+  .macro li span{color:var(--muted)}
+
+  .crit{background:linear-gradient(135deg,#22161a,#2a1820);border:1px solid #4a2630;
+    border-left:3px solid var(--p0);border-radius:12px;padding:16px 20px;margin:18px 0;box-shadow:var(--shadow)}
+  .crit h3{color:var(--p0);margin-bottom:8px}
+  .crit b{color:#ffd0d0}
+
+  /* funnel diagram */
+  .funnel{display:flex;flex-wrap:wrap;align-items:stretch;gap:6px;margin:18px 0 6px}
+  .fstage{flex:1 1 110px;background:var(--panel2);border:1px solid var(--border);border-radius:10px;
+    padding:10px 8px;text-align:center}
+  .fstage .fk{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+  .fstage .ft{font-size:12px;font-weight:600;margin-top:3px}
+  .fstage.gate{border:1.5px solid var(--p0);background:rgba(255,107,107,.09)}
+  .fstage.gate .ft{color:var(--p0)}
+  .fstage.gate .fk{color:#e08a8a}
+  .farr{display:flex;align-items:center;color:var(--muted);font-size:16px;flex:0 0 auto}
+  .fenrich{margin:10px 0 4px;background:#10151c;border:1px dashed #3a3030;border-radius:10px;
+    padding:11px 15px;font-size:12.8px;color:var(--muted)}
+  .fenrich b{color:#ffb4b4}
+  .fcap{font-size:11.5px;color:var(--muted);margin:2px 0 0}
+
+  /* cards */
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;
+    margin:12px 0;overflow:hidden;box-shadow:var(--shadow)}
+  .card-head{display:flex;align-items:center;gap:12px;padding:14px 18px;cursor:pointer;user-select:none}
+  .card-head:hover{background:var(--panel2)}
+  .badge{font-size:10.5px;font-weight:700;padding:3px 9px;border-radius:6px;white-space:nowrap;letter-spacing:.4px}
+  .b-crit{background:rgba(255,107,107,.16);color:var(--p0);border:1px solid rgba(255,107,107,.4)}
+  .b-p0{background:rgba(255,107,107,.16);color:var(--p0);border:1px solid rgba(255,107,107,.35)}
+  .b-p1{background:rgba(255,180,84,.16);color:var(--p1);border:1px solid rgba(255,180,84,.35)}
+  .b-p2{background:rgba(121,192,255,.14);color:var(--p2);border:1px solid rgba(121,192,255,.32)}
+  .b-done{background:rgba(63,185,80,.16);color:var(--free);border:1px solid rgba(63,185,80,.35)}
+  .cat{font-size:11px;color:var(--muted);background:#10151c;border:1px solid var(--border);
+    padding:3px 9px;border-radius:6px;white-space:nowrap}
+  .card-title{flex:1;font-weight:600;font-size:14.5px}
+  .chev{color:var(--muted);transition:transform .2s;font-size:13px}
+  .card.open .chev{transform:rotate(90deg)}
+  .card-body{display:none;padding:2px 18px 18px;border-top:1px solid var(--border)}
+  .card.open .card-body{display:block}
+  .row{margin:13px 0 0}
+  .row .k{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin-bottom:3px}
+  .row .v{font-size:13.8px}
+  .row .v b{color:#fff}
+  .loc{font-family:"SF Mono",Consolas,monospace;font-size:12px;color:#a5d6ff}
+
+  /* idea / roadmap */
+  .idea{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:13px 16px;margin:10px 0}
+  .idea-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .idea-title{font-weight:600;font-size:14px;flex:1;min-width:200px}
+  .idea-body{color:var(--muted);font-size:13px;margin-top:7px}
+  .idea-body b{color:var(--text)}
+  .cost{font-size:11px;font-weight:700;padding:3px 9px;border-radius:6px;white-space:nowrap}
+  .c-free{background:rgba(63,185,80,.14);color:var(--free);border:1px solid rgba(63,185,80,.3)}
+  .c-paid{background:rgba(210,153,34,.14);color:var(--paid);border:1px solid rgba(210,153,34,.3)}
+
+  /* filters */
+  .filters{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 18px;align-items:center}
+  .filters .flbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-right:4px}
+  .fbtn{background:var(--panel);border:1px solid var(--border);color:var(--muted);
+    border-radius:8px;padding:6px 13px;font-size:12.5px;cursor:pointer;transition:.15s}
+  .fbtn:hover{border-color:var(--accent);color:var(--text)}
+  .fbtn.active{background:var(--accent);color:#0d1117;border-color:var(--accent);font-weight:600}
+
+  .secttl{margin:26px 0 4px;font-size:14px;color:var(--accent);font-weight:700;
+    text-transform:uppercase;letter-spacing:.6px}
+  .secttl.first{margin-top:8px}
+  .lead{color:var(--muted);font-size:13.5px;margin:2px 0 6px}
+
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+  td b{color:var(--accent)}
+
+  .note{background:#1a1410;border:1px solid #3a2c14;border-left:3px solid var(--paid);
+    border-radius:10px;padding:13px 16px;margin:14px 0;font-size:13px;color:#e8d9b8}
+  .note b{color:#ffd479}
+  .ok{background:#0f1f15;border:1px solid #1f3d28;border-left:3px solid var(--free);
+    border-radius:10px;padding:13px 16px;margin:14px 0;font-size:13px;color:#bfe9c8}
+  .ok b{color:var(--accent2)}
+
+  .foot{margin-top:50px;padding-top:18px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Cuello de botella de descubrimiento — Small-cap scout</h1>
+  <p class="sub">Diagnóstico de por qué el sistema no encuentra suficientes activos con alta capacidad de subida + hoja de ruta priorizada. Sin cambios de código.</p>
+  <div class="scope">
+    <span class="chip">Entregable: <b>diagnóstico + hoja de ruta</b></span>
+    <span class="chip">Cambios de código: <b>ninguno</b></span>
+    <span class="chip">Nunca ejecutado en vivo: <b>auditoría arquitectural/lógica</b></span>
+    <span class="chip">Coste de los arreglos clave: <b>$0</b></span>
+    <span class="chip">Fecha: <b>2026-06-03</b></span>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><div class="num bad">1</div><div class="lbl">Única puerta de descubrimiento (momentum)</div></div>
+    <div class="stat"><div class="num warn">~160</div><div class="lbl">Tickers fijos (universo auto-estrechante)</div></div>
+    <div class="stat"><div class="num warn">3</div><div class="lbl">Señales potentes degradadas a "enriquecer"</div></div>
+    <div class="stat"><div class="num bad">6</div><div class="lbl">Bugs que distorsionan la predicción</div></div>
+    <div class="stat"><div class="num">$0</div><div class="lbl">Coste de los recall-wideners de mayor impacto</div></div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="diag">Diagnóstico</button>
+    <button class="tab" data-tab="senales">Señales desaprovechadas</button>
+    <button class="tab" data-tab="bugs">Bugs de predicción (6)</button>
+    <button class="tab" data-tab="roadmap">Hoja de ruta</button>
+    <button class="tab" data-tab="papers">Papers &amp; repos</button>
+  </div>
+
+  <!-- ============ DIAGNÓSTICO ============ -->
+  <section class="panel-sec active" id="diag">
+
+    <div class="crit">
+      <h3>El cuello de botella es de RECALL, no de precisión</h3>
+      <p style="margin:6px 0 0;font-size:13.5px">El embudo solo tiene <b>una puerta de descubrimiento</b> — momentum de precio/volumen — aplicada sobre un <b>universo estático de ~160 nombres que se auto-estrecha</b>. Todo lo demás (catalizadores, insiders, short interest, fundamentales, TVL crypto) se calcula <b>después</b> de esa puerta, así que solo puede <b>re-ordenar o enriquecer</b> nombres que el momentum ya dejó pasar — nunca <b>traer</b> un nombre que el momentum se perdió. El techo del sistema es: "small-caps famosillas que <b>ya</b> empezaron a moverse".</p>
+    </div>
+
+    <div class="macro">
+      <h3>Recall vs. precisión — la distinción que enmarca todo</h3>
+      <ul>
+        <li><b>Precisión</b> = qué tan bien se <span>juzga</span> lo que entra (calidad de datos, scoring). La auditoría anterior (<code>2026-06-02</code>) atacó esto correctamente: yfinance poco fiable en small-caps → enchufar <b>SEC EDGAR + FINRA</b>. <b>Ya está implementado</b> (ver pestaña "Señales").</li>
+        <li><b>Recall</b> = cuánto del conjunto real de oportunidades puede <span>siquiera ser visto</span> (amplitud del universo + número de puertas de descubrimiento). <b>Este es el cuello de botella más profundo y sigue abierto.</b></li>
+        <li><b>Analogía:</b> por mucho que afines al jurado (precisión), si el casting solo invita a 160 actores ya famosos (recall), nunca descubrirás a la próxima estrella. El sistema actual tiene un jurado cada vez mejor… para un casting minúsculo y cerrado.</li>
+        <li><b>Por qué importa para la asimetría:</b> los 10-100x rara vez vienen de nombres famosos que ya subieron; vienen de la cola — insiders comprando antes del catalizador, squeezes en gestación, revenue acelerando sin que el precio aún reaccione. Justo lo que una puerta de <i>momentum</i> no puede ver.</li>
+      </ul>
+    </div>
+
+    <div class="secttl first">El embudo hoy — dónde está la única puerta</div>
+    <div class="funnel">
+      <div class="fstage"><div class="fk">Fuente</div><div class="ft">universe.yaml<br>~160 fijos</div></div>
+      <div class="farr">→</div>
+      <div class="fstage gate"><div class="fk">★ Única puerta</div><div class="ft">Momentum<br>precio / volumen</div></div>
+      <div class="farr">→</div>
+      <div class="fstage"><div class="fk">Solo re-ordena</div><div class="ft">catalyst_<br>screener</div></div>
+      <div class="farr">→</div>
+      <div class="fstage"><div class="fk">Juicio</div><div class="ft">3 agentes<br>LLM</div></div>
+      <div class="farr">→</div>
+      <div class="fstage"><div class="fk">Decisión</div><div class="ft">síntesis<br>Opus 4.7</div></div>
+      <div class="farr">→</div>
+      <div class="fstage"><div class="fk">Gate final</div><div class="ft">riesgo<br>Block C</div></div>
+    </div>
+    <div class="fenrich">
+      <b>Enriquecimiento (corre DESPUÉS de la puerta — no puede promover un nombre):</b>
+      FINRA short interest · Form 4 insider buys · EDGAR companyfacts · noticias/sentimiento.
+      Estas señales <b>existen y funcionan en el código</b>, pero solo decoran a los finalistas que el momentum ya eligió.
+    </div>
+    <p class="fcap">Fuente del trazo: <code>screen_stocks</code> / <code>_momentum_score</code> (<span class="loc">screeners/stock_screener.py:178-370</span>) seleccionan los ~25 finalistas solo por retorno, volume-spike, posición 52w y RSI. <code>enrich_fundamentals</code> e insiders corren sobre los ya elegidos (<span class="loc">agents/supervisor_agent.py:297-303</span>).</p>
+
+    <div class="secttl">Tres fallos que se componen</div>
+
+    <div class="card open">
+      <div class="card-head"><span class="badge b-crit">FALLO 1</span><span class="cat">recall · universo</span><span class="card-title">Universo estático y auto-estrechante (~160 nombres fijos)</span><span class="chev">▶</span></div>
+      <div class="card-body">
+        <div class="row"><div class="k">Qué ocurre</div><div class="v"><code>config/universe.yaml</code> es una lista <b>hardcoded</b> de ~130 US + ~30 EU. No hay descubrimiento de universo: cada run parte del mismo casting cerrado.</div></div>
+        <div class="row"><div class="k">El sesgo silencioso</div><div class="v">Los <b>ganadores cruzan el techo de $5B y se filtran silenciosamente en cada run</b>: PLTR, ARM, APP, SNOW, NET, COIN, HOOD, MSTR, MRNA, BNTX, VRTX, MPWR ya superan el límite. El universo solo <b>encoge</b> con el tiempo: los que funcionan se gradúan y nadie los reemplaza, los futuros ganadores desconocidos nunca entran. Queda un sesgo de "nombres famosos de 2023-24".</div></div>
+        <div class="row"><div class="k">Por qué es el fallo más caro</div><div class="v">Es un techo de recall <b>multiplicativo</b>: ninguna mejora de scoring ni de datos puede recuperar una oportunidad que jamás entró al embudo. Ampliar el universo (con filtros de liquidez) es el mayor arreglo de un solo golpe.</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="badge b-crit">FALLO 2</span><span class="cat">recall · descubrimiento</span><span class="card-title">Una sola puerta: hay que estar ya moviéndose en precio para ser visto</span><span class="chev">▶</span></div>
+      <div class="card-body">
+        <div class="row"><div class="k">Qué ocurre</div><div class="v">El screener pasa los finalistas <b>solo</b> por momentum (retorno 1mo/3mo, volume-spike, cercanía a máximo 52w, RSI; más un carril de capitulación/reversal). Para ser descubierto, un activo <b>ya debe estar moviéndose</b>.</div></div>
+        <div class="row"><div class="k">El punto ciego</div><div class="v">Una <b>"coiled spring"</b> — insiders comprando + setup de squeeze + fundamentales baratos pero precio aún plano — es <b>invisible</b>. Las señales que detectarían eso (FINRA SI, Form 4, EDGAR) corren <b>después</b> de la puerta, como enriquecimiento. El propio prompt fundamental llama al short interest alto "la asimetría más pura del small-cap" (<span class="loc">agents/fundamental_agent.py:28-34</span>) — y el sistema <b>nunca puede usarlo para descubrir</b>, solo para comentar nombres que el momentum ya encontró.</div></div>
+        <div class="row"><div class="k">Catalyst screener ≠ descubrimiento</div><div class="v"><code>catalyst_screener.py</code> solo <b>re-prioriza el orden</b> dentro de los finalistas de momentum (<code>merge_catalysts → priority_boost</code>); no expande el pool. Un cluster-buy de insiders sin noticia ni momentum no aflora jamás.</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="badge b-crit">FALLO 3</span><span class="cat">recall · crypto</span><span class="card-title">Crypto con techo en rank 30-150 — fuera de donde viven los 10-100x</span><span class="chev">▶</span></div>
+      <div class="card-body">
+        <div class="row"><div class="k">Qué ocurre</div><div class="v"><code>crypto_screener.py</code> pide una sola página del top 250 de CoinGecko y se queda con rank <b>30-150</b>. Las micro-caps y los <b>nuevos listings</b> — donde de verdad ocurren los multiplicadores — son inalcanzables por diseño.</div></div>
+        <div class="row"><div class="k">Además, momentum-only otra vez</div><div class="v">La selección crypto es también puramente momentum (cambio 7d/24h, RSI). No hay puerta de <b>tracción on-chain</b> (TVL acelerando, spike de volumen DEX) que pueda promover una alt con fundamentales mejorando antes de que el precio reaccione.</div></div>
+      </div>
+    </div>
+
+    <div class="ok"><b>Veredicto de arquitectura:</b> el esqueleto (screener en Python → fan-out a 3 agentes → síntesis Opus → gate de riesgo) sigue siendo sólido y alineado con el estado del arte. <b>Nada que reescribir.</b> El arreglo es <b>aditivo</b>: convertir la única puerta de momentum en una <b>unión de varios carriles de descubrimiento</b> sobre un universo más ancho. Las pestañas siguientes detallan cómo, qué señales ya tienes a medio usar, y qué bugs corregir cuando salgas del periodo de observación.</div>
+  </section>
+
+  <!-- ============ SEÑALES DESAPROVECHADAS ============ -->
+  <section class="panel-sec" id="senales">
+    <p class="lead">El sistema <b>ya recolecta</b> señales potentísimas para small-caps — pero las usa solo para <i>enriquecer</i> nombres que el momentum eligió, nunca para <b>descubrir</b>. Promoverlas a "puerta de descubrimiento" es el corazón de la hoja de ruta.</p>
+
+    <div class="secttl first">Señales recolectadas pero usadas solo como enriquecimiento</div>
+    <table>
+      <tr><th>Señal</th><th>Dónde vive</th><th>Uso actual</th><th>Potencial desperdiciado</th></tr>
+      <tr><td><b>FINRA short interest</b></td><td><code>finra_collector.py</code></td><td>Override de yfinance en finalistas ya elegidos (<span class="loc">fundamentals_enricher.py:35-46</span>)</td><td>Un 40%-short con cambio positivo y momentum plano = candidato a squeeze <b>invisible</b>. Nunca promueve.</td></tr>
+      <tr><td><b>Form 4 insider buys</b></td><td><code>sec_collector.py:194</code> (compras 'P')</td><td>Solo sobre el subconjunto de catalizadores (<span class="loc">supervisor_agent.py:300</span>, <code>catalysts.keys()[:15]</code>)</td><td>La señal más fuerte en micro-caps, reducida a "flavor text" sobre nombres que el momentum ya halló.</td></tr>
+      <tr><td><b>EDGAR companyfacts</b></td><td><code>sec_collector.py:151</code></td><td>Solo rellena huecos de yfinance (<span class="loc">fundamentals_enricher.py:49-56</span>)</td><td>Nunca se usa para <b>descubrir</b> small-caps con revenue acelerando (SUE/PEAD).</td></tr>
+      <tr><td><b>Catalyst screener</b></td><td><code>catalyst_screener.py</code></td><td>Re-ordena dentro de los finalistas (<code>priority_boost</code>)</td><td>No expande el pool: un 8-K material sin momentum no entra.</td></tr>
+    </table>
+
+    <div class="note"><b>El cambio estructural de fondo:</b> hoy el screener es <b>una puerta AND-de-momentum</b>. Para subir el recall hay que convertirlo en una <b>UNIÓN OR de carriles</b>: <code>momentum</code> <b>OR</b> <code>insider-cluster-buy</code> <b>OR</b> <code>squeeze-setup</code> <b>OR</b> <code>SUE-positivo</code> → luego rankear la unión y recortar al <code>max_candidates</code>. Cada señal ya está en el código; falta darles capacidad de <i>promover</i>.</div>
+
+    <div class="secttl">Lo que YA está implementado (no re-construir)</div>
+    <p class="lead">Los handoffs y la auditoría anterior describen varias de estas como "futuras". El código dice lo contrario — confirmado leyéndolo. Son infraestructura de <b>enriquecimiento y medición</b>; el hueco es que (salvo riesgo/backtest) <b>no alimentan el descubrimiento</b>.</p>
+    <table>
+      <tr><th>Capacidad</th><th>Estado</th><th>Dónde</th></tr>
+      <tr><td>SEC EDGAR (companyfacts XBRL + Form 4 vía edgartools)</td><td><span class="badge b-done">IMPLEMENTADO</span></td><td><code>sec_collector.py</code> (degrada bien sin <code>SEC_EDGAR_USER_AGENT</code>)</td></tr>
+      <tr><td>FINRA short interest (oficial, sin auth, autoritativo)</td><td><span class="badge b-done">IMPLEMENTADO</span></td><td><code>finra_collector.py</code>, <code>fundamentals_enricher.py</code></td></tr>
+      <tr><td>Insider / Form 4 (con fallback a yfinance)</td><td><span class="badge b-done">IMPLEMENTADO</span></td><td><code>stock_collector.py:130</code>, <code>fundamentals_enricher.py:103-113</code></td></tr>
+      <tr><td>Costes de transacción + slippage (neto por activo)</td><td><span class="badge b-done">IMPLEMENTADO</span></td><td><code>backtester.py:145-159, 404-416</code> (ver bug #3 sobre asimetría)</td></tr>
+      <tr><td>Survivorship / delisting (confirmación 2 fases antes de -100%)</td><td><span class="badge b-done">IMPLEMENTADO</span></td><td><code>backtester.py:162-231, 310-354</code> (ver bug #4 sobre magnitud)</td></tr>
+      <tr><td>Capa de gestión de riesgo determinista (Block C)</td><td><span class="badge b-done">IMPLEMENTADO</span></td><td><code>analysis/risk_manager.py</code> + <code>supervisor_agent.py:740-743</code></td></tr>
+      <tr><td>Auto-reweight (correlación Spearman score↔retorno)</td><td><span class="badge b-done">IMPLEMENTADO</span></td><td><code>performance.py:412-511</code> (ver bug #2 sobre el gate)</td></tr>
+    </table>
+    <div class="ok"><b>Implicación:</b> no hay que comprar ni construir colectores nuevos para B1/B2/B3 de la hoja de ruta. La fontanería de datos existe. Lo que falta es <b>re-cablear</b> esas señales para que entren <i>antes</i> de la puerta, no después.</div>
+  </section>
+
+  <!-- ============ BUGS DE PREDICCIÓN ============ -->
+  <section class="panel-sec" id="bugs">
+    <div class="note"><b>Diagnóstico, no implementación.</b> Respetando tu periodo de observación (3-4 semanas antes de refactorizar), <b>no se ha tocado código</b>. Cada tarjeta documenta el bug, por qué distorsiona la predicción y su ubicación exacta, para cuando decidas arreglarlos. Ordenados por severidad.</div>
+
+    <div class="card open">
+      <div class="card-head"><span class="badge b-p0">ALTA</span><span class="cat">sentimiento</span><span class="card-title">1 · La ventana de noticias del sentimiento se contamina con ruido macro</span><span class="chev">▶</span></div>
+      <div class="card-body">
+        <div class="row"><div class="k">Problema</div><div class="v"><code>supervisor_agent.py:487-490</code> alimenta al SentimentAgent con <code>catalyst_articles + state["news"] + state.get("market_news",[])[:3]</code>. El agente trunca a <code>news[:15]</code> (<span class="loc">sentiment_agent.py:145</span>). Titulares macro genéricos ("Fed", "inflación") y stubs sintéticos de catalizador <b>desplazan los artículos específicos del ticker</b> dentro del cap de 15. Un small-cap con pocos artículos reales ve su señal de catalizador <b>ahogada por ruido macro</b>.</div></div>
+        <div class="row"><div class="k">Doble daño</div><div class="v">Además se reporta <code>news_count_analyzed = len(news_sample)</code> (<span class="loc">:155</span>), <b>contando stubs + market news como si fueran artículos reales</b>. La dimensión de sentimiento se aplana hacia neutral justo para los nombres de descubrimiento que más importan.</div></div>
+        <div class="row"><div class="k">Por qué importa</div><div class="v">El sentimiento pesa 0.30 (stock) / 0.35 (crypto) del composite. Diluirlo hacia neutral mata la capacidad del sistema de premiar catalizadores reales — el motor principal del precio en activos pequeños.</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="badge b-p0">ALTA</span><span class="cat">auto-reweight</span><span class="card-title">2 · El gate del reweight solo mira la muestra del agente técnico</span><span class="chev">▶</span></div>
+      <div class="card-body">
+        <div class="row"><div class="k">Problema</div><div class="v"><code>compute_suggested_weights</code> (<span class="loc">performance.py:434</span>) gatea con <code>contributions[0].n &lt; MIN_SAMPLE_REWEIGHT</code> (20) — <b>solo el agente técnico</b>. Pero fundamental/sentiment pueden tener muchas menos muestras no-nulas (los LLM caen a <code>None</code> en <code>_error</code>), y su correlación — calculada con <code>n&gt;=3</code> (<span class="loc">performance.py:139</span>) — <b>igual mueve el peso</b>.</div></div>
+        <div class="row"><div class="k">Por qué importa</div><div class="v">Un Spearman de 3 muestras es <b>ruido</b>, y puede empujar el peso de un agente al <code>floor</code> o a dominar el composite. Cada agente debería gatear con <b>su propio</b> <code>n</code>, no con el del técnico. Resultado actual: el reparto de pesos puede contaminarse por una correlación espuria de un agente con casi sin datos.</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="badge b-p1">MEDIA</span><span class="cat">backtester</span><span class="card-title">3 · Look-ahead leve en hit-flags + slippage asimétrico que deprime el alpha</span><span class="chev">▶</span></div>
+      <div class="card-body">
+        <div class="row"><div class="k">Look-ahead</div><div class="v"><code>backtester.py:99-120</code>: la ventana del path es <code>start-1d</code> a <code>end+1d</code> con <code>High.max()</code>/<code>Low.min()</code> sobre <b>todo</b> el intervalo. El padding <code>+1 día</code> hace que un target/stop tocado el día <b>después</b> del horizonte cuente como hit dentro de ese horizonte — fuga leve de look-ahead en <code>hit_target_rate</code>/<code>hit_stop_rate</code>.</div></div>
+        <div class="row"><div class="k">Alpha sesgado</div><div class="v">El benchmark usa un coste mucho menor (2bps slippage vs 45bps stock). Así, el <b>alpha se sesga sistemáticamente a la baja ~0.4-0.7% por trade</b> por modelado de coste asimétrico. No es un bug estricto (el stress-test de fricción es deliberado), pero deprime <b>todo</b> el alpha por igual y puede engañar a las stats de homerun/alpha si se leen como rendimiento real vs benchmark.</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="badge b-p1">MEDIA</span><span class="cat">backtester</span><span class="card-title">4 · Delisting -100% ignora el stop-loss que habría salido antes</span><span class="chev">▶</span></div>
+      <div class="card-body">
+        <div class="row"><div class="k">Problema</div><div class="v"><code>backtester.py:333-346</code> escribe <code>return_pct = delisting_loss_pct</code> (-100%) con <code>hit_stop_loss=True</code>. Pero un pick con stop -20% que luego deslista se registra como pérdida realizada de <b>-100% completa</b>, aunque el stop habría salido en -20%.</div></div>
+        <div class="row"><div class="k">Por qué importa</div><div class="v"><code>return_pct</code> alimenta Sortino, max-drawdown y las <b>correlaciones del auto-reweight</b>. Sobre-penalizar delistings distorsiona justo la métrica que el fix de survivorship pretendía proteger. El -100% es defendible como suelo conservador para quiebra total, pero ignorar el stop infla la cola de pérdidas y puede sesgar el reparto de pesos.</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="badge b-p2">BAJA</span><span class="cat">métricas</span><span class="card-title">5 · Sortino devuelve None cuando no hay perdedores → desaparece del informe</span><span class="chev">▶</span></div>
+      <div class="card-body">
+        <div class="row"><div class="k">Problema</div><div class="v"><code>performance.py:180-183</code> devuelve <code>None</code> cuando hay <b>cero retornos negativos</b>. Un horizonte all-winners (plausible temprano, con N pequeño) da <code>Sortino=None</code> y <b>desaparece del informe</b> en vez de leerse como "infinitamente bueno".</div></div>
+        <div class="row"><div class="k">Por qué importa</div><div class="v">Combinado con el guard <code>n&lt;3</code>, los horizontes tempranos muestran Sortino en blanco, que un lector puede malinterpretar como <b>"sin datos"</b> cuando en realidad es "sin pérdidas". Cosmético, pero engaña en la fase de arranque — justo cuando estás validando el scout.</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><span class="badge b-p2">BAJA</span><span class="cat">confianza</span><span class="card-title">6 · El bonus de "acuerdo entre agentes" mezcla señal cruda vs derivada</span><span class="chev">▶</span></div>
+      <div class="card-body">
+        <div class="row"><div class="k">Problema</div><div class="v"><code>supervisor_agent.py:526</code>: <code>sigs = [tech.get("signal"), _signal_from_score(fund_score), _signal_from_score(sent_score)]</code>. El técnico aporta su <code>signal</code>-string <b>emitido por el LLM</b>; fundamental/sentiment se <b>mapean desde score numérico</b> vía umbrales (<span class="loc">:116-124</span>). Las escalas no alinean (sentimiento 7 → "buy", pero el LLM técnico puede decir "hold" con la misma convicción).</div></div>
+        <div class="row"><div class="k">Por qué importa</div><div class="v">El bonus de <code>+0.07</code> de confianza por acuerdo se dispara <b>inconsistentemente</b>, sesgando la confianza al alza sobre todo cuando el técnico casualmente expresa acuerdo verbal. <code>compute_calibration</code> termina midiendo una confianza <b>parcialmente artificial</b>.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ HOJA DE RUTA ============ -->
+  <section class="panel-sec" id="roadmap">
+    <p class="lead">Priorizada para <b>maximizar recall</b> (encontrar más asimetría) con coste mínimo. Filtra por prioridad o coste. La mayoría de los arreglos de mayor impacto son <b>gratis</b> y reutilizan colectores que ya tienes.</p>
+    <div class="filters">
+      <span class="flbl">Prioridad</span>
+      <button class="fbtn active" data-f="all">Todas</button>
+      <button class="fbtn" data-f="p0">Alta</button>
+      <button class="fbtn" data-f="p1">Media</button>
+      <button class="fbtn" data-f="p2">Baja</button>
+      <span class="flbl" style="margin-left:10px">Coste</span>
+      <button class="fbtn" data-f="free">Gratis</button>
+      <button class="fbtn" data-f="paid">De pago</button>
+    </div>
+
+    <div class="secttl first">A · Ensanchar el universo — el mayor recall-widener (Fallo 1)</div>
+    <p class="lead">"Ampliar con cautela": población real de small-caps + filtros de liquidez duros para no tragar pump-and-dumps.</p>
+    <div class="idea" data-p="p0" data-c="free">
+      <div class="idea-head"><span class="idea-title">A1 · EDGAR <code>company_tickers.json</code> → reemplazar la lista fija</span><span class="badge b-p0">ALTA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> lista autoritativa y gratuita de todos los tickers+CIK registrados en la SEC — la forma más simple de pasar de ~160 nombres a la <b>población small-cap real</b>. <b>Cómo encaja:</b> construir el universo cada run, luego aplicar tus filtros actuales de cap/precio/volumen. Elimina el sesgo de "nombres famosos" y el auto-estrechamiento de raíz. <a href="https://www.sec.gov/files/company_tickers.json" target="_blank">fuente</a></div>
+    </div>
+    <div class="idea" data-p="p0" data-c="free">
+      <div class="idea-head"><span class="idea-title">A2 · finvizfinance / OpenBB screener → universo dinámico con liquidez</span><span class="badge b-p0">ALTA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> <code>finvizfinance</code> envuelve el screener de Finviz (cap/precio/volumen/señales → DataFrame); OpenBB ofrece <code>equity/screener</code> sobre varios proveedores. <b>Cómo encaja:</b> un <code>fetch_custom_universe()</code> que cada run trae small-caps líquidas frescas. <b>Cautela:</b> reusar tus filtros (<code>min_avg_volume 500k</code>, <code>min_price 2.0</code>) como guardarraíl anti-basura. <a href="https://github.com/lit26/finvizfinance" target="_blank">finvizfinance</a> · <a href="https://docs.openbb.co" target="_blank">OpenBB</a></div>
+    </div>
+    <div class="idea" data-p="p2" data-c="free">
+      <div class="idea-head"><span class="idea-title">A3 · financedatabase → metadata sector/industria para slicing</span><span class="badge b-p2">BAJA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> 300k+ símbolos con sector/industria/país. <b>Cómo encaja:</b> alimenta el cap sectorial del <code>risk_manager</code> con sectores reales (hoy crypto/unknown se excluyen del cap) y permite cuotas por industria. <a href="https://github.com/JerBouma/FinanceDatabase" target="_blank">repo</a></div>
+    </div>
+
+    <div class="secttl">B · Promover señales de enriquecimiento a DESCUBRIMIENTO (Fallo 2)</div>
+    <p class="lead">El cambio estructural: convertir la puerta única de momentum en una <b>unión OR de carriles</b>. Las fuentes ya existen en tu código.</p>
+    <div class="idea" data-p="p0" data-c="free">
+      <div class="idea-head"><span class="idea-title">B1 · Form 4 cluster-buys como carril de descubrimiento</span><span class="badge b-p0">ALTA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> compras de insiders ('P') ya las recolectas (<code>sec_collector.py:194</code>); hoy solo decoran finalistas con catalizador. <b>Cómo encaja:</b> dejar que un <b>cluster-buy</b> promueva un nombre al pool aunque su momentum sea plano. <b>Evidencia:</b> en micro-caps, la <i>distancia al máximo 52w</i> explica ~36% de la señal y los insider-buys tras &gt;10% de subida dan el mayor CAR (~6.3%) — fit directo con tu tesis de asimetría.</div></div>
+    </div>
+    <div class="idea" data-p="p0" data-c="free">
+      <div class="idea-head"><span class="idea-title">B2 · FINRA short interest alto + cambio positivo como carril de squeeze</span><span class="badge b-p0">ALTA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> <code>finra_collector.py</code> ya trae el short interest quincenal. <b>Cómo encaja:</b> un <code>short_pct_float</code> alto + float pequeño + cambio positivo = candidato a squeeze que <b>puede promover</b>. Hoy un 40%-short con momentum plano es invisible, pese a que el prompt fundamental lo declara "la asimetría más pura del small-cap".</div></div>
+    </div>
+    <div class="idea" data-p="p1" data-c="free">
+      <div class="idea-head"><span class="idea-title">B3 · EDGAR companyfacts → SUE / PEAD (sorpresa de earnings)</span><span class="badge b-p1">MEDIA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> con los XBRL que ya descargas, computar <b>SUE</b> (standardized unexpected earnings). <b>Cómo encaja:</b> aflorar small-caps con sorpresa positiva y revenue acelerando. <b>Evidencia:</b> PEAD (post-earnings drift) es de las anomalías más robustas, <b>más fuerte en small/illiquid</b>. Carril de descubrimiento puro, no enriquecimiento.</div></div>
+    </div>
+    <div class="idea" data-p="p1" data-c="free">
+      <div class="idea-head"><span class="idea-title">B4 · Residual momentum (Blitz, Huij &amp; Martens 2011)</span><span class="badge b-p1">MEDIA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> rankear por momentum de los <b>residuos Fama-French</b>, no del retorno crudo. ~2× el beneficio ajustado por riesgo del momentum simple, más estable y menos propenso a crashes. <b>Cómo encaja:</b> upgrade estricto de tu screen de retorno 1-mes; solo necesita una regresión rolling de factores.</div></div>
+    </div>
+    <div class="idea" data-p="p2" data-c="free">
+      <div class="idea-head"><span class="idea-title">B5 · Composite de calidad (QMJ) como pre-filtro anti-junk</span><span class="badge b-p2">BAJA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> con los filings, un composite barato (gross profitability, ROE, bajos accruals, baja deuda) para <b>filtrar "junk" antes</b> de gastar tokens LLM. <b>Cautela:</b> QMJ es largo-calidad; úsalo como filtro de exclusión suave, no como veto duro (tu tesis premia volatilidad/asimetría, no calidad per se).</div></div>
+    </div>
+
+    <div class="secttl">C · Stream de catalizadores como FUENTE, no re-ordenador</div>
+    <div class="idea" data-p="p0" data-c="free">
+      <div class="idea-head"><span class="idea-title">C1 · EDGAR 8-K full-text / submissions API en near-real-time</span><span class="badge b-p0">ALTA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> búsqueda full-text gratis de todos los filings desde 2001 + API estructurada. <b>Cómo encaja:</b> sondear 8-K Items <b>1.01</b> (acuerdos materiales), <b>2.02</b> (resultados), <b>5.02</b> (cambios de dirección) + Form 4 como <b>stream que alimenta al scout</b> — hoy el <code>catalyst_screener</code> solo re-prioriza dentro de los finalistas de momentum. (10 req/s, declara User-Agent.) <a href="https://www.sec.gov/edgar/search/" target="_blank">full-text</a> · <a href="https://www.sec.gov/edgar/sec-api-documentation" target="_blank">API</a></div>
+    </div>
+    <div class="idea" data-p="p1" data-c="free">
+      <div class="idea-head"><span class="idea-title">C2 · PDUFA + ClinicalTrials.gov → nodo de catalizadores biotech</span><span class="badge b-p1">MEDIA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> fechas-catalizador biotech (PDUFA desde 8-K; hitos de ensayos vía ClinicalTrials.gov API). <b>Cómo encaja:</b> scorear small-caps biotech por <b>días-a-PDUFA + cash runway</b> — un dominio donde el momentum llega tarde y el catalizador lo es todo. <a href="https://clinicaltrials.gov/data-api/api" target="_blank">ClinicalTrials API</a> · <a href="https://www.theraradar.com/dashboards/pdufa-calendar/" target="_blank">PDUFA</a></div>
+    </div>
+
+    <div class="secttl">D · Crypto — bajar el techo + fundamental-momentum on-chain (Fallo 3)</div>
+    <div class="idea" data-p="p1" data-c="free">
+      <div class="idea-head"><span class="idea-title">D1 · DefiLlama TVL / fees momentum</span><span class="badge b-p1">MEDIA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> TVL, fees, revenue en 350+ cadenas, API pública sin key, sin rate-limit práctico. <b>Cómo encaja:</b> análogo fundamental al momentum de equity para tu rank 30-150 — flag de protocolos con <b>TVL acelerando</b> antes de que el precio reaccione. <a href="https://defillama.com/docs/api" target="_blank">docs</a></div>
+    </div>
+    <div class="idea" data-p="p1" data-c="free">
+      <div class="idea-head"><span class="idea-title">D2 · Dune — DEX-volume spikes / new-pool-liquidity</span><span class="badge b-p1">MEDIA</span><span class="cost c-free">GRATIS*</span></div>
+      <div class="idea-body"><b>Qué da:</b> SQL sobre 100+ cadenas (free tier para queries/dashboards). <b>Cómo encaja:</b> detector de momentum de <b>listings tempranos</b> que alcanza <i>por debajo</i> del techo rank-150 — justo donde viven los multiplicadores. <a href="https://dune.com" target="_blank">dune.com</a></div>
+    </div>
+    <div class="idea" data-p="p2" data-c="free">
+      <div class="idea-head"><span class="idea-title">D3 · Artemis P/S + DAU growth (separar narrativa de tracción)</span><span class="badge b-p2">BAJA</span><span class="cost c-free">FREE TIER</span></div>
+      <div class="idea-body"><b>Qué da:</b> métricas cross-chain (revenue, P/S, DAU, fees) de 12k+ tokens; free tier, Pro ~$49/mo. <b>Cómo encaja:</b> "smart fundamentals" para distinguir narrativa de tracción real. Backup gratis: DIA API (3k+ tokens, sin key). <a href="https://www.artemis.xyz/pricing" target="_blank">Artemis</a></div>
+    </div>
+    <div class="idea" data-p="p2" data-c="paid">
+      <div class="idea-head"><span class="idea-title">D4 · Nansen / Arkham — smart-money net inflow (fase 2)</span><span class="badge b-p2">BAJA</span><span class="cost c-paid">~$100+/mo</span></div>
+      <div class="idea-body"><b>Qué da:</b> flujos de wallets "smart money" etiquetadas. <b>Cómo encaja:</b> "net inflow de smart money" como señal-candidato potente, pero <b>caro</b> — déjalo para cuando el resto del recall esté resuelto. <a href="https://www.nansen.ai" target="_blank">Nansen</a></div>
+    </div>
+
+    <div class="secttl">E · Arquitectura — aditiva, no reescritura</div>
+    <div class="idea" data-p="p1" data-c="free">
+      <div class="idea-head"><span class="idea-title">E1 · Debate Bull/Bear antes de la síntesis (TradingAgents)</span><span class="badge b-p1">MEDIA</span><span class="cost c-free">GRATIS · Apache-2.0</span></div>
+      <div class="idea-body"><b>Qué da:</b> TradingAgents (LangGraph, como tu stack) hace <b>debate alcista vs bajista</b> antes del trader. <b>Cómo encaja:</b> hoy Opus conflacia ambos lados en una sola pasada; un debate explícito puede destapar el caso bajista que un único prompt optimista ignora. <a href="https://github.com/TauricResearch/TradingAgents" target="_blank">repo</a></div>
+    </div>
+    <div class="idea" data-p="p2" data-c="free">
+      <div class="idea-head"><span class="idea-title">E2 · Nodo de riesgo LLM dedicado — NOTA: Block C ya existe</span><span class="badge b-p2">BAJA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Aviso:</b> tu <code>risk_manager.py</code> (Block C determinista) <b>ya</b> clampa stops/targets, recalcula asimetría y aplica caps sectoriales/brutos. Un nodo de riesgo <b>LLM</b> (estilo ai-hedge-fund: Risk Manager → Portfolio Manager) sería aditivo, no urgente. Prioridad baja precisamente porque la capa determinista ya cubre lo esencial.</div></div>
+    </div>
+    <div class="idea" data-p="p2" data-c="free">
+      <div class="idea-head"><span class="idea-title">E3 · Model-router (FinRobot) — controlar coste al ampliar el universo</span><span class="badge b-p2">BAJA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Qué da:</b> enrutar tareas a modelo barato (screening de cientos de tickers) vs caro (síntesis). <b>Cómo encaja:</b> al subir el recall (sección A), el coste de tokens crece; un router mantiene el gasto bajo control sin sacrificar la calidad de la síntesis. <a href="https://github.com/AI4Finance-Foundation/FinRobot" target="_blank">repo</a></div>
+    </div>
+
+    <div class="secttl">F · Integridad del backtester — precondición para confiar en cualquier número</div>
+    <div class="idea" data-p="p0" data-c="free">
+      <div class="idea-head"><span class="idea-title">F1 · Survivorship bias: evaluar solo hacia adelante / paper-trading</span><span class="badge b-p0">ALTA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Problema:</b> <b>ninguna</b> fuente gratuita da un universo point-in-time con delisted; las que tienes muestran los listings de <i>hoy</i>. Es el mayor riesgo de integridad del backtester. <b>Mitigación:</b> validar el scout <b>forward</b> (paper-trading en Alpaca, estilo AgenticTrading) en vez de confiar en backtests in-sample. <a href="https://github.com/Open-Finance-Lab/AgenticTrading" target="_blank">harness</a></div>
+    </div>
+    <div class="idea" data-p="p0" data-c="free">
+      <div class="idea-head"><span class="idea-title">F2 · Look-ahead bias del LLM (ChronoBERT) — no confiar en backtests in-sample</span><span class="badge b-p0">ALTA</span><span class="cost c-free">GRATIS</span></div>
+      <div class="idea-body"><b>Problema:</b> un LLM "eligiendo" nombres históricos en parte <b>recuerda el desenlace</b>, no predice. Demostraciones 2024-25: modelos ganando ~44% en 2021 (visto en training) y <b>colapsando ~22 pts post-cutoff</b>. <b>Mitigación:</b> evaluar el scout solo forward / post-cutoff; si backtesteas sentimiento, usa embeddings leak-free de <b>ChronoBERT/ChronoGPT</b> (arxiv <code>2502.21206</code>, verificado). <a href="https://arxiv.org/abs/2502.21206" target="_blank">paper</a></div>
+    </div>
+  </section>
+
+  <!-- ============ PAPERS & REPOS ============ -->
+  <section class="panel-sec" id="papers">
+    <p class="lead">Respaldo de investigación para la hoja de ruta. <b>Todo verificado</b> salvo lo marcado. Las "ideas a robar" se traducen directamente en carriles de descubrimiento gratis.</p>
+
+    <div class="secttl first">Literatura de factores para asimetría en small/micro-cap</div>
+    <table>
+      <tr><th>Paper / efecto</th><th>Qué aporta al scout</th><th>Coste</th></tr>
+      <tr><td><b>Residual momentum</b> (Blitz, Huij &amp; Martens 2011)</td><td>~2× el momentum simple ajustado por riesgo; upgrade estricto del screen 1-mes (→ B4). <a href="https://ideas.repec.org/a/eee/empfin/v18y2011i3p506-521.html" target="_blank">link</a></td><td>Gratis</td></tr>
+      <tr><td><b>Efecto 52-week-high</b> (George &amp; Hwang 2004)</td><td>La cercanía al máximo 52w predice continuación; valida tu screen, pero úsalo como <b>distancia continua</b>, no flag binario. <a href="https://ideas.repec.org/a/cuf/journl/y2017v18i2lobao.html" target="_blank">review</a></td><td>Gratis</td></tr>
+      <tr><td><b>PEAD / SUE</b> (post-earnings drift)</td><td>Anomalía robusta, <b>más fuerte en small/illiquid</b>; computa SUE desde EDGAR (→ B3).</td><td>Gratis</td></tr>
+      <tr><td><b>Insider buying en microcaps</b></td><td>Distancia-al-máximo-52w = ~36% de la señal; buys tras +10% dan el mayor CAR (~6.3%) (→ B1). ⚠️ arxiv <code>2602.06198</code> <b>no verificado</b>; el concepto (linaje Lakonishok-Lee) sí está establecido.</td><td>Gratis</td></tr>
+      <tr><td><b>QMJ — Quality Minus Junk</b> (AQR)</td><td>Filtrar "junk" antes de gastar tokens (→ B5). <b>Caveat:</b> es largo-calidad, parcialmente <i>contrario</i> a tu tesis de upside; úsalo suave. <a href="https://www.aqr.com/Insights/Research/Working-Paper/Quality-Minus-Junk" target="_blank">link</a></td><td>Gratis</td></tr>
+      <tr><td><b>Betting Against Beta</b> (Frazzini &amp; Pedersen)</td><td>Bajo-beta gana ajustado por riesgo — pero es señal <b>ajustada por riesgo, contraria</b> a upside crudo. Útil como sanity-check en el nodo de riesgo, no como descubrimiento. <a href="https://pages.stern.nyu.edu/~lpederse/papers/BettingAgainstBeta.pdf" target="_blank">link</a></td><td>Gratis</td></tr>
+    </table>
+
+    <div class="secttl">Crypto micro-cap / low-rank</div>
+    <table>
+      <tr><th>Fuente</th><th>Idea a robar</th><th>Coste</th></tr>
+      <tr><td><b>DefiLlama</b></td><td>TVL/fees momentum como fundamental on-chain (→ D1). API sin key. <a href="https://defillama.com/docs/api" target="_blank">docs</a></td><td>Gratis</td></tr>
+      <tr><td><b>Dune Analytics</b></td><td>DEX-volume spikes / new-pool-liquidity = momentum de listings tempranos (→ D2). <a href="https://dune.com" target="_blank">link</a></td><td>Free tier</td></tr>
+      <tr><td><b>Artemis</b></td><td>P/S + DAU growth: narrativa vs tracción (→ D3). <a href="https://www.artemis.xyz/pricing" target="_blank">link</a></td><td>Free tier</td></tr>
+      <tr><td><b>Nansen / Arkham</b></td><td>Smart-money net inflow (→ D4, fase 2). <a href="https://www.nansen.ai" target="_blank">link</a></td><td>~$100+/mo</td></tr>
+    </table>
+    <p class="lead" style="margin-top:8px"><b>Caveat de honestidad:</b> la mayoría de listicles "gema 100x" son promocionales, no señal — ignóralos como fuente. Los multiplicadores reales vienen de rotación de narrativa + tracción on-chain + entrada de smart-money.</p>
+
+    <div class="secttl">Frameworks de agentes (comparar, no reescribir)</div>
+    <table>
+      <tr><th>Repo</th><th>Idea a robar</th><th>Coste</th></tr>
+      <tr><td><b>TauricResearch/TradingAgents</b> (paper 2412.20138)</td><td>Debate <b>Bull vs Bear</b> + equipo de riesgo dedicado; reflexión/memoria sobre trades pasados (→ E1). LangGraph, como tu stack. <a href="https://github.com/TauricResearch/TradingAgents" target="_blank">repo</a></td><td>Gratis</td></tr>
+      <tr><td><b>virattt/ai-hedge-fund</b> (MIT)</td><td>Separación limpia <b>Risk Manager → Portfolio Manager</b> + backtester. <a href="https://github.com/virattt/ai-hedge-fund" target="_blank">repo</a></td><td>Gratis</td></tr>
+      <tr><td><b>Open-Finance-Lab/AgenticTrading</b></td><td>Harness de <b>paper-trading en Alpaca</b> + baseline vs buy-and-hold (→ F1). <a href="https://github.com/Open-Finance-Lab/AgenticTrading" target="_blank">repo</a></td><td>Gratis</td></tr>
+      <tr><td><b>AI4Finance/FinRobot</b></td><td><b>Model-router</b>: barato para screening, caro para síntesis (→ E3). <a href="https://github.com/AI4Finance-Foundation/FinRobot" target="_blank">repo</a></td><td>Gratis</td></tr>
+    </table>
+
+    <div class="secttl">Universo + pitfalls de LLM</div>
+    <table>
+      <tr><th>Recurso</th><th>Uso</th><th>Coste</th></tr>
+      <tr><td><b>EDGAR company_tickers.json</b></td><td>Población small-cap real para reemplazar la lista fija (→ A1). <a href="https://www.sec.gov/files/company_tickers.json" target="_blank">link</a></td><td>Gratis</td></tr>
+      <tr><td><b>finvizfinance / OpenBB</b></td><td>Universo dinámico con filtros de liquidez (→ A2). <a href="https://github.com/lit26/finvizfinance" target="_blank">finviz</a> · <a href="https://docs.openbb.co" target="_blank">OpenBB</a></td><td>Gratis</td></tr>
+      <tr><td><b>ChronoBERT / ChronoGPT</b> (2502.21206, verificado)</td><td>Embeddings leak-free para no engañarte con backtests in-sample (→ F2). <a href="https://arxiv.org/abs/2502.21206" target="_blank">paper</a></td><td>Gratis</td></tr>
+      <tr><td><b>LLMs for Equity Stock Ratings</b> (2411.00856)</td><td>Baseline de calidad/calibración real de ratings generados por LLM. <a href="https://arxiv.org/pdf/2411.00856" target="_blank">pdf</a></td><td>Gratis</td></tr>
+    </table>
+
+    <div class="note">
+      <b>Transparencia — banderas de escepticismo</b> (declaradas por la investigación, confirmar antes de citar/comprometer presupuesto):
+      <ul style="margin:6px 0 0;padding-left:18px">
+        <li>Varios arxiv IDs "2026" que surgieron en búsqueda (<code>2602.06198</code>, <code>2512.23847</code>, <code>2603.11838</code>, <code>2601.13770</code>) tienen <b>fechas implausibles y no se pudieron verificar</b> — el <i>concepto</i> (premium de insider-buying, look-ahead bias) sí está bien establecido; los IDs concretos no.</li>
+        <li>Confirmados sí: factores seminales, ChronoBERT (<code>2502.21206</code>), TradingAgents (<code>2412.20138</code>) y todos los repos de GitHub.</li>
+        <li>Free tiers (Dune API, Artemis Pro, Financial Datasets) — límites exactos no verificados.</li>
+      </ul>
+    </div>
+  </section>
+
+  <div class="foot">
+    Diagnóstico generado el <b>2026-06-03</b> a partir de una auditoría estática de código + investigación de papers/repos (verificada vía búsqueda web). El sistema <b>nunca se ha ejecutado en vivo</b>, así que las conclusiones son arquitecturales/lógicas, no empíricas. <b>Sin cambios de código</b>, respetando el periodo de observación del proyecto. Filosofía respetada: Python calcula, los LLM interpretan; el arreglo es aditivo (ensanchar recall), no una reescritura.
+  </div>
+
+</div>
+
+<script>
+  document.querySelectorAll('.tab').forEach(function(t){
+    t.addEventListener('click', function(){
+      document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+      document.querySelectorAll('.panel-sec').forEach(x=>x.classList.remove('active'));
+      t.classList.add('active');
+      document.getElementById(t.dataset.tab).classList.add('active');
+      window.scrollTo({top:0,behavior:'smooth'});
+    });
+  });
+
+  document.querySelectorAll('.card-head').forEach(function(h){
+    h.addEventListener('click', function(){ h.parentElement.classList.toggle('open'); });
+  });
+
+  var ideas = Array.prototype.slice.call(document.querySelectorAll('#roadmap .idea'));
+  document.querySelectorAll('#roadmap .fbtn').forEach(function(b){
+    b.addEventListener('click', function(){
+      document.querySelectorAll('#roadmap .fbtn').forEach(x=>x.classList.remove('active'));
+      b.classList.add('active');
+      var f = b.dataset.f;
+      ideas.forEach(function(card){
+        var show = (f==='all') || (card.dataset.p===f) || (card.dataset.c===f);
+        card.classList.toggle('hidden', !show);
+      });
+    });
+  });
+</script>
+</body>
+</html>
