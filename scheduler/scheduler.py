@@ -5,6 +5,7 @@ Ejecuta el pipeline segun cron + backtest semanal de picks viejos.
 from __future__ import annotations
 
 import logging
+import os
 
 import yaml
 from apscheduler.schedulers.blocking import BlockingScheduler
@@ -45,7 +46,8 @@ def scheduled_backtest_run() -> None:
 
 def main() -> None:
     logging.basicConfig(
-        level=logging.INFO,
+        # LOG_LEVEL del .env (antes documentado pero ignorado).
+        level=getattr(logging, os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO),
         format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
     )
 

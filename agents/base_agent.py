@@ -103,9 +103,13 @@ class BaseAgent:
             ],
             "max_tokens": max_tokens,
         }
-        # Solo pasamos temperature si el modelo lo soporta. LiteLLM hara
-        # drop_params igualmente, pero es mas limpio omitirlo.
-        if not _model_blocks_sampling(self.model_alias):
+        # Solo pasamos temperature si el modelo SUBYACENTE la soporta. El alias
+        # del proxy ("synthesis-agent") nunca contiene el nombre del modelo, asi
+        # que se resuelve via DIRECT_MODEL_MAP; sin esto dependiamos de que el
+        # drop_params del proxy conociera a Opus 4.8 (no verificado) y un 400
+        # habria degradado la sintesis al fallback (gpt-4o) EN SILENCIO.
+        underlying = DIRECT_MODEL_MAP.get(self.model_alias, self.model_alias)
+        if not _model_blocks_sampling(underlying):
             kwargs["temperature"] = temperature
 
         try:

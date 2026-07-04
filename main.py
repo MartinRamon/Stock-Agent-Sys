@@ -40,7 +40,9 @@ if _sys.platform == "win32":
         pass
 
 logging.basicConfig(
-    level=logging.INFO,
+    # LOG_LEVEL del .env (antes estaba documentado pero se ignoraba: el nivel
+    # quedaba hardcodeado a INFO hiciera lo que hiciera el usuario).
+    level=getattr(logging, _os.getenv("LOG_LEVEL", "INFO").upper(), logging.INFO),
     format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
 )
 

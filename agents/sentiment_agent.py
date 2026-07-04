@@ -184,7 +184,9 @@ class SentimentAgent(BaseAgent):
             f"{news_text}\n\n"
             f"news_count_analyzed debe ser {len(news_sample)}. Devuelve SOLO el JSON."
         )
+        # 1024 (antes 800): hard_negative_events con titulares citados alarga el
+        # JSON; un truncado a mitad de objeto = JSON invalido = agente caido.
         sys_prompt = CRYPTO_SYSTEM_PROMPT if asset_type == "crypto" else None
-        result = self.call_with_json_output(prompt, max_tokens=800, system_prompt=sys_prompt)
+        result = self.call_with_json_output(prompt, max_tokens=1024, system_prompt=sys_prompt)
         result["ticker"] = ticker
         return result

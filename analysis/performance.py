@@ -37,7 +37,11 @@ from storage.db import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_HORIZON = 30        # horizonte canonico para calibracion y reweight
-MIN_SAMPLE_REWEIGHT = 20    # umbral minimo de picks para confiar en los pesos aprendidos
+# Umbral minimo de picks para confiar en los pesos aprendidos. 100 (antes 20):
+# con n=20 una Spearman de +-0.3 es indistinguible de ruido, y el forecast
+# combination puzzle (pesos estimados con muestra corta pierden contra pesos
+# fijos razonables) recomienda no aprender pesos hasta tener muestra real.
+MIN_SAMPLE_REWEIGHT = 100
 WEIGHT_FLOOR = 0.10         # ningun agente baja de este peso (evita matar uno por mala racha)
 
 

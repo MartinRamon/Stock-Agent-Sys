@@ -68,9 +68,11 @@ def test_reweight_floors_small_n_agent() -> bool:
         import analysis.performance as perf
 
         orig = perf.compute_agent_contributions
+        # n=120 supera MIN_SAMPLE_REWEIGHT (=100 tras el hardening de produccion:
+        # con n=20 la correlacion aprendida era ruido).
         perf.compute_agent_contributions = lambda h, asset_type="stock": [
-            perf.AgentContribution("technical", 50, 0.30, 7.0, 5.0),
-            perf.AgentContribution("fundamental", 50, 0.05, 6.0, 5.0),
+            perf.AgentContribution("technical", 120, 0.30, 7.0, 5.0),
+            perf.AgentContribution("fundamental", 120, 0.05, 6.0, 5.0),
             # n=4: correlacion 0.95 es ruido, NO debe llevarse el peso.
             perf.AgentContribution("sentiment", 4, 0.95, 9.0, 2.0),
         ]
@@ -80,10 +82,10 @@ def test_reweight_floors_small_n_agent() -> bool:
             perf.compute_agent_contributions = orig
         assert out is not None
         w = out["weights"]
-        # sentiment (n=4) floored -> no domina; technical (corr .30, n=50) lidera.
+        # sentiment (n=4) floored -> no domina; technical (corr .30, n=120) lidera.
         assert w["sentiment"] <= w["technical"], w
         assert w["technical"] == max(w.values()), w
-        assert out["sample_size"] == 50, out  # reporta el max n, no el del tecnico
+        assert out["sample_size"] == 120, out  # reporta el max n, no el del tecnico
         print(f"OK ({w})")
         return True
     except Exception as exc:
