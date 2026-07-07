@@ -19,6 +19,7 @@ storage/*.db-journal
 # Outputs generados
 outputs/reports/*.md
 outputs/reports/*.json
+outputs/reports/*.html
 outputs/backtests/*.json
 outputs/backtests/*.md
 outputs/backtests/*.csv

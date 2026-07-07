@@ -107,6 +107,9 @@ class FundamentalAgent(BaseAgent):
             name="FundamentalAgent",
             model_alias="mid-agent",
             system_prompt=SYSTEM_PROMPT,
+            # Sonnet se llama ~1 vez por stock (23+ /run) con el MISMO system
+            # prompt grande -> prompt caching ahorra ~90% de esos tokens de input.
+            cache_system=True,
         )
 
     def analyze(self, ticker: str, fundamentals: dict, meta: dict) -> dict:

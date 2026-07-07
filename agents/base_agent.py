@@ -31,14 +31,22 @@ LITELLM_MASTER_KEY = os.getenv("LITELLM_MASTER_KEY", "sk-1234")
 
 # Mapping alias proxy -> modelo provider/model literal (para modo "directo")
 DIRECT_MODEL_MAP = {
-    "fast-agent":      "gemini/gemini-3.5-flash",
+    "fast-agent":      "openai/gpt-4o-mini",
     "mid-agent":       "anthropic/claude-sonnet-4-6",
     "synthesis-agent": "anthropic/claude-opus-4-8",
     "critic-agent":    "openai/gpt-5.5",
 }
 
-# Modelos que rechazan parametros de sampling personalizados
-NO_SAMPLING_MODELS = ("claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6")
+# Modelos que rechazan (o degradan con) parametros de sampling personalizados.
+# Los tres frontier de 2026 exigen temperature=default: Opus 4.7+ y gpt-5.5 la
+# RECHAZAN (400); Gemini 3.x FALLA/entra en bucle con temperature<1.0. Sin esto,
+# fast-agent (Gemini) y critic-agent (gpt-5.5) caian SIEMPRE al fallback (gpt-4o
+# -mini / gpt-4o) -- el pipeline funcionaba pero NO usaba los modelos elegidos.
+NO_SAMPLING_MODELS = (
+    "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6",
+    "gemini-3.5-flash", "gemini-3",
+    "gpt-5.5", "gpt-5",
+)
 
 
 def _model_blocks_sampling(model_id: str) -> bool:
@@ -70,10 +78,21 @@ class BaseAgent:
     si se usa proxy, o con una clave de DIRECT_MODEL_MAP si no.
     """
 
-    def __init__(self, name: str, model_alias: str, system_prompt: str):
+    def __init__(
+        self,
+        name: str,
+        model_alias: str,
+        system_prompt: str,
+        cache_system: bool = False,
+    ):
         self.name = name
         self.model_alias = model_alias
         self.system_prompt = system_prompt
+        # cache_system: marca el system prompt con cache_control para el prompt
+        # caching de Anthropic (system prompts grandes y fijos -> ~90% menos coste
+        # en esos tokens al repetirse). Solo tiene efecto en modelos Anthropic;
+        # OpenAI cachea prefijos automaticamente y en gpt-4o-mini es innecesario.
+        self.cache_system = cache_system
 
     # ------------------------------------------------------------------
     def call(
@@ -95,10 +114,22 @@ class BaseAgent:
         system_prompt: Optional[str] = None,
     ) -> str:
         client = _get_proxy_client()
+        sys_text = system_prompt or self.system_prompt
+        # Prompt caching de Anthropic: el system prompt viaja como content-block
+        # con cache_control. LiteLLM lo traduce a la cache efimera de Anthropic;
+        # para OpenAI lo ignora (cachea prefijos por su cuenta). Solo lo activamos
+        # en los agentes Anthropic caros (Sonnet fundamental x23, Opus sintesis).
+        if self.cache_system:
+            system_content = [
+                {"type": "text", "text": sys_text,
+                 "cache_control": {"type": "ephemeral"}}
+            ]
+        else:
+            system_content = sys_text
         kwargs: dict = {
             "model": self.model_alias,
             "messages": [
-                {"role": "system", "content": system_prompt or self.system_prompt},
+                {"role": "system", "content": system_content},
                 {"role": "user", "content": user_message},
             ],
             "max_tokens": max_tokens,

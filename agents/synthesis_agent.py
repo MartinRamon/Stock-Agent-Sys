@@ -160,6 +160,9 @@ class SynthesisAgent(BaseAgent):
             name="SynthesisAgent",
             model_alias="synthesis-agent",
             system_prompt=SYSTEM_PROMPT,
+            # Opus 4.8: system prompt largo cacheado (ahorra en reintentos dentro
+            # del TTL y si algun dia se llama la sintesis mas de una vez por run).
+            cache_system=True,
         )
 
     def synthesize(

@@ -1,12 +1,15 @@
 model_list:
   # ============================================================
   # fast-agent  ── analisis tecnico + sentimiento + clasificacion
-  # Modelo: Gemini 3.5 Flash (lanzado mayo 2026, frontier en Flash)
+  # Modelo: gpt-4o-mini (OpenAI). Barato y de sobra capaz para la tarea
+  # (interpretar indicadores YA calculados -> JSON, clasificar catalizadores).
+  # Sustituye a Gemini: ya no se usa la clave de Google. gpt-4o-mini SI acepta
+  # temperature, asi que la fijamos baja para respuestas deterministas.
   # ============================================================
   - model_name: fast-agent
     litellm_params:
-      model: gemini/gemini-3.5-flash
-      api_key: os.environ/GOOGLE_API_KEY
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
       temperature: 0.2
     model_info:
       mode: chat
@@ -55,7 +58,8 @@ model_list:
     litellm_params:
       model: openai/gpt-5.5
       api_key: os.environ/OPENAI_API_KEY
-      temperature: 0.2
+      # SIN temperature: gpt-5.5 solo acepta el default (1). Con 0.2/0.1 daba
+      # 400 y el critico caia SIEMPRE al fallback gpt-4o.
       max_tokens: 4096
     model_info:
       mode: chat
@@ -82,10 +86,11 @@ model_list:
       api_key: os.environ/OPENAI_API_KEY
       temperature: 0.2
 
-  # Fallback para fast-agent (Gemini 3.5 Flash): gpt-4o-mini, barato y rapido.
+  # Fallback para fast-agent (gpt-4o-mini): gpt-4o, un escalon mas capaz por si
+  # el mini falla. Ambos OpenAI, ya no dependemos de Google.
   - model_name: fast-agent-fallback
     litellm_params:
-      model: openai/gpt-4o-mini
+      model: openai/gpt-4o
       api_key: os.environ/OPENAI_API_KEY
       temperature: 0.2
     model_info:

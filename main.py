@@ -83,7 +83,14 @@ def cmd_run() -> None:
     ))
 
     report_path = run_pipeline(watchlist)
-    console.print(f"\n[bold green]Pipeline completado.[/bold green] Informe: {report_path}\n")
+    console.print(f"\n[bold green]Pipeline completado.[/bold green] Informe: {report_path}")
+
+    # Informe HTML visual (Ajuste 2): mismo contenido en tarjetas, abrible en navegador.
+    if report_path and report_path.endswith(".md"):
+        html_path = report_path[:-3] + ".html"
+        if Path(html_path).exists():
+            console.print(f"[bold cyan]Informe visual (HTML):[/bold cyan] {html_path}")
+            console.print("[dim]Ábrelo en el navegador. Glosario de términos: GLOSARIO.md[/dim]\n")
 
     if report_path and Path(report_path).exists():
         console.print(Markdown(Path(report_path).read_text(encoding="utf-8")))
@@ -653,10 +660,13 @@ def cmd_check() -> None:
 
     checks: list[tuple[str, str]] = []
 
-    for var in ("ANTHROPIC_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY",
+    # GOOGLE_API_KEY ya no se usa: tecnico+sentiment corren en gpt-4o-mini (OpenAI).
+    for var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY",
                 "NEWS_API_KEY", "E2B_API_KEY"):
         val = os.getenv(var, "")
-        if val and not val.upper().startswith("REEMPLAZAR") and val != "sk-ant-REEMPLAZAR":
+        # Un placeholder puede ser "REEMPLAZAR", "sk-REEMPLAZAR", "sk-ant-REEMPLAZAR"...
+        # -> tratamos como no configurado si contiene "REEMPLAZAR" en cualquier parte.
+        if val and "REEMPLAZAR" not in val.upper():
             checks.append((var, "[green]OK[/green]"))
         else:
             checks.append((var, "[yellow]NO CONFIGURADO[/yellow]"))

@@ -37,9 +37,9 @@ collect_data_node
    └── FETCH (yfinance + CoinGecko) datos completos solo de los finalistas
                                                                        │
         ▼  conditional_edges + Send API  (fan-out paralelo)
-        ├──▶ analyze_stock   ── TechnicalAgent  (Gemini 3.5 Flash) — premia momentum temprano, squeezes, volumen anómalo
+        ├──▶ analyze_stock   ── TechnicalAgent  (gpt-4o-mini) — premia momentum temprano, squeezes, volumen anómalo
         │                    └─ FundamentalAgent (Sonnet 4.6) — growth>profit (acepta PE negativo si rev_growth >30%)
-        │                    └─ SentimentAgent (Gemini 3.5 Flash) — detecta catalizadores específicos (FDA, earnings, M&A)
+        │                    └─ SentimentAgent (gpt-4o-mini) — detecta catalizadores específicos (FDA, earnings, M&A)
         ├──▶ analyze_crypto  ── TechnicalAgent (crypto) — fuerza relativa vs BTC + funding/OI de perps
         │                    └─ Fundamental tokenomics (Python, sin LLM) — TVL momentum + dilución
         │                    └─ SentimentAgent (crypto) — narrativa/catalizadores on-chain
@@ -77,14 +77,17 @@ Modelos asignados (configurables en `config/litellm_config.yaml`):
 
 | Rol | Alias | Modelo (julio 2026) | Por qué |
 |-----|-------|--------------------|---------|
-| Technical | `fast-agent` | `gemini-3.5-flash` | Rápido y suficiente para interpretar indicadores |
-| Sentiment | `fast-agent` | `gemini-3.5-flash` | Clasificación rápida de noticias |
-| Fundamental | `mid-agent` | `claude-sonnet-4-6` | Razonamiento sobre ratios financieros |
-| Synthesis | `synthesis-agent` | `claude-opus-4-8` + thinking adaptativo | Decisión final; mismo precio que 4.7 y mejor razonamiento |
+| Technical | `fast-agent` | `gpt-4o-mini` | Barato y suficiente para interpretar indicadores ya calculados |
+| Sentiment | `fast-agent` | `gpt-4o-mini` | Clasificación rápida de noticias y catalizadores |
+| Fundamental | `mid-agent` | `claude-sonnet-4-6` | Razonamiento sobre ratios financieros (system prompt cacheado) |
+| Synthesis | `synthesis-agent` | `claude-opus-4-8` + thinking adaptativo | Decisión final; system prompt cacheado |
 | Critic | `critic-agent` | `gpt-5.5` | Pre-mortem adversarial de OTRA familia (descorrelación de errores) |
-| Fallback rápido | `fast-agent-fallback` | `gpt-4o-mini` | Respaldo si `fast-agent` cae (router) |
+| Fallback rápido | `fast-agent-fallback` | `gpt-4o` | Respaldo si `fast-agent` cae (router) |
 | Fallback medio | `mid-agent-fallback` | `gpt-4o` | Respaldo si `mid-agent` cae (router) |
 | Fallback crítico | `critic-agent-fallback` | `gpt-4o` | Respaldo del crítico; si también cae, el run sigue sin crítica |
+
+> **Ya no se usa Google/Gemini**: técnico y sentiment migraron a `gpt-4o-mini`.
+> Solo necesitas `ANTHROPIC_API_KEY` + `OPENAI_API_KEY`.
 
 > El **fundamental de crypto NO usa LLM**: es un scorer determinista en Python
 > (`analysis/crypto_fundamentals.py`) sobre tokenomics (TVL momentum + ratio de
@@ -112,9 +115,8 @@ notepad .env
 
 Necesitas (todas tienen tier gratuito):
 
-- `ANTHROPIC_API_KEY`  → https://console.anthropic.com/
-- `GOOGLE_API_KEY`     → https://aistudio.google.com/apikey
-- `OPENAI_API_KEY`     → https://platform.openai.com/api-keys (sólo para fallback)
+- `ANTHROPIC_API_KEY`  → https://console.anthropic.com/  (fundamental + síntesis)
+- `OPENAI_API_KEY`     → https://platform.openai.com/api-keys  (técnico, sentiment, crítico, fallbacks)
 - `NEWS_API_KEY`       → https://newsapi.org/register
 - `E2B_API_KEY`        → https://e2b.dev (sólo para `optimize`)
 - `ALPHA_VANTAGE_KEY`  → https://www.alphavantage.co/support/#api-key (opcional: oraculo de desempate para confirmar delistings en el backtester; sin ella, los delistings dudosos se reintentan en vez de grabarse como -100%)

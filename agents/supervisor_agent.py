@@ -40,6 +40,7 @@ from analysis.indicators import (
     calculate_indicators,
     crypto_ohlcv_to_dataframe,
 )
+from analysis.report_html import render_html
 from analysis.risk_manager import (
     apply_critique,
     apply_risk_management,
@@ -717,7 +718,7 @@ def analyze_crypto_node(state: dict) -> dict:
 
 def synthesis_node(state: PipelineState) -> dict:
     logger.info(
-        "[%s] Synthesizing %d analyses with Opus 4.7...",
+        "[%s] Synthesizing %d analyses with the synthesis agent...",
         state["run_id"],
         len(state.get("analyses", [])),
     )
@@ -912,8 +913,24 @@ def risk_mgmt_node(state: PipelineState) -> dict:
     return {"synthesis_result": result}
 
 
+# Etiquetas legibles para el informe (Ajuste 2: output user-friendly).
+_REC_ES = {
+    "strong_buy": "COMPRA FUERTE", "buy": "COMPRA", "hold": "MANTENER",
+    "sell": "VENTA", "strong_sell": "VENTA FUERTE", "error": "ERROR",
+}
+
+
+def _semaforo(score) -> str:
+    """Emoji semaforo segun el composite (0-10)."""
+    try:
+        s = float(score)
+    except (TypeError, ValueError):
+        return "⚪"
+    return "🟢" if s >= 6.5 else "🟡" if s >= 4.0 else "🔴"
+
+
 def generate_report_node(state: PipelineState) -> dict:
-    """Genera el informe Markdown."""
+    """Genera el informe en Markdown (legible) y en HTML visual (Ajuste 2)."""
     report_dir = os.getenv("REPORTS_DIR", "outputs/reports")
     os.makedirs(report_dir, exist_ok=True)
 
@@ -923,74 +940,99 @@ def generate_report_node(state: PipelineState) -> dict:
     synthesis = state.get("synthesis_result", {})
     picks = synthesis.get("top_picks", [])
 
+    # Veredictos del critico por ticker (para mostrarlos junto a cada pick).
+    critic_by_ticker: dict = {}
+    for v in ((synthesis.get("_critique") or {}).get("verdicts") or []):
+        if isinstance(v, dict) and v.get("ticker"):
+            critic_by_ticker[str(v["ticker"]).upper()] = v
+
     lines: list[str] = [
-        f"# Informe de Analisis Bursatil -- {datetime.now().strftime('%d/%m/%Y %H:%M')}",
+        f"# Informe del scout small-cap -- {datetime.now().strftime('%d/%m/%Y %H:%M')}",
         "",
-        f"**Run ID:** `{state['run_id']}`",
-        f"**Regimen macro:** {synthesis.get('macro_regime', 'N/A')}",
+        f"**Régimen de mercado:** {synthesis.get('macro_regime', 'N/A')} | "
+        f"**Ideas seleccionadas:** {len(picks)} | "
         f"**Activos analizados:** {len(state.get('analyses', []))}",
         "",
-        "## Contexto de Mercado",
+        "> **Cómo leer esto.** Cada idea trae un **Composite** (0-10, calidad global), "
+        "una **Asimetría** (cuánto ganas por unidad arriesgada; buscamos ≥2,5:1), un "
+        "**Objetivo** (dónde vender con ganancia), un **Stop** (dónde salir para cortar "
+        "pérdidas) y un **Tamaño de posición** ya calculado para arriesgar lo mismo en "
+        "cada idea. ¿Términos que no entiendes? Ver [GLOSARIO.md](../../GLOSARIO.md).",
+        "",
+        "> ⚠️ **No es asesoramiento financiero.** Small-cap = alto riesgo: espera "
+        "caídas >25% y picks que pueden perder 50%+ en días.",
+        "",
+        "## Contexto de mercado",
         synthesis.get("market_context", "_N/A_"),
         "",
-        f"## Top {len(picks)} Activos Recomendados",
+        f"## Top {len(picks)} ideas",
         "",
     ]
 
     for pick in picks:
+        tk = pick.get("ticker", "").upper()
         conf_pct = int((pick.get("confidence") or 0) * 100)
         asymmetry = pick.get("asymmetry_ratio", "?")
         setup = pick.get("setup_type", "n/a")
         position = pick.get("suggested_position_size_pct", "?")
+        comp = pick.get("composite_score")
+        comp_str = f"{float(comp):.1f}" if isinstance(comp, (int, float)) else "N/A"
+        rec = str(pick.get("recommendation", "hold")).lower()
         lines += [
-            f"### #{pick.get('rank', '?')} {pick.get('ticker', '').upper()} "
-            f"-- {pick.get('recommendation', 'hold').upper()} "
-            f"[setup: {setup}]",
+            f"### {_semaforo(comp)} #{pick.get('rank', '?')} {tk} — "
+            f"{_REC_ES.get(rec, rec.upper())}",
             "",
             f"> _{pick.get('thesis', pick.get('entry_rationale', 'N/A'))}_",
             "",
-            f"- **Composite:** {pick.get('composite_score', 0):.1f}/10 | "
-            f"**Confianza:** {conf_pct}% | "
-            f"**Asimetria:** {asymmetry}:1 | "
-            f"**Position size:** {position}%",
-            f"- **Horizonte:** {pick.get('time_horizon', 'N/A')} | "
-            f"**Tipo:** {pick.get('asset_type', 'stock')}",
+            f"| Composite | Confianza | Asimetría | Tamaño | Horizonte | Setup |",
+            "|---|---|---|---|---|---|",
+            f"| **{comp_str}/10** | {conf_pct}% | {asymmetry}:1 | {position}% | "
+            f"{pick.get('time_horizon', 'N/A')} | {setup} |",
             "",
-            f"**Entry rationale:** {pick.get('entry_rationale', 'N/A')}",
+            f"**Plan de trade:** entrar → objetivo **+{pick.get('suggested_target_pct', 'N/A')}%** "
+            f"· stop (salida) **{pick.get('suggested_stoploss_pct', 'N/A')}%**",
+            "",
+            f"**¿Por qué ahora?** {pick.get('entry_rationale', 'N/A')}",
             "",
             f"**Catalizadores:** {', '.join(pick.get('key_catalysts') or []) or 'N/A'}",
             "",
             f"**Riesgo principal:** {pick.get('main_risk', 'N/A')}",
             "",
-            "| Tecnico | Fundamental | Sentimiento | Target | Stop |",
-            "|---|---|---|---|---|",
-            f"| {pick.get('technical_score', 'N/A')}/10 "
-            f"| {pick.get('fundamental_score', 'N/A')}/10 "
-            f"| {pick.get('sentiment_score', 'N/A')}/10 "
-            f"| +{pick.get('suggested_target_pct', 'N/A')}% "
-            f"| {pick.get('suggested_stoploss_pct', 'N/A')}% |",
-            "",
-            "---",
+            f"**Sub-scores:** Técnico {pick.get('technical_score', 'N/A')}/10 · "
+            f"Fundamental {pick.get('fundamental_score', 'N/A')}/10 · "
+            f"Sentimiento {pick.get('sentiment_score', 'N/A')}/10",
             "",
         ]
+        crit = critic_by_ticker.get(tk)
+        if crit and str(crit.get("verdict", "")).lower() in ("keep", "trim"):
+            vlabel = "✅ validado" if crit.get("verdict") == "keep" else "✂️ reducido (trim)"
+            reason = crit.get("reason") or crit.get("premortem") or ""
+            lines += [f"**Crítico (2ª opinión):** {vlabel} — {reason}", ""]
+        lines += ["---", ""]
 
     # Resumen de exposicion sectorial
     if synthesis.get("sector_exposure"):
-        lines += ["## Exposicion sectorial", ""]
+        lines += ["## Exposición por sector", ""]
         for sector, pct in synthesis["sector_exposure"].items():
             lines.append(f"- {sector}: {pct}%")
         lines.append("")
 
     # Ajustes aplicados por la capa de gestion de riesgo (Block C)
     if synthesis.get("risk_adjustments"):
-        lines += ["## Ajustes de gestion de riesgo", ""]
+        lines += [
+            "## Ajustes automáticos de riesgo",
+            "",
+            "_Lo que la capa determinista (sin LLM) corrigió sobre la propuesta: "
+            "stops por volatilidad (ATR), tamaños por riesgo fijo, vetos y trims._",
+            "",
+        ]
         for adj in synthesis["risk_adjustments"]:
             lines.append(f"- {adj}")
         lines.append("")
 
     if synthesis.get("assets_to_avoid"):
         lines += [
-            "## Activos a Evitar",
+            "## Activos a evitar",
             "",
             "**" + ", ".join(synthesis["assets_to_avoid"]) + "**",
             "",
@@ -999,16 +1041,26 @@ def generate_report_node(state: PipelineState) -> dict:
         ]
 
     lines += [
-        "## Nota de Portafolio",
+        "## Nota de cartera",
         "",
         synthesis.get("portfolio_note", ""),
         "",
         "---",
-        "_Generado automaticamente. No es asesoramiento financiero._",
+        "_Generado automáticamente. No es asesoramiento financiero. "
+        "Glosario: [GLOSARIO.md](../../GLOSARIO.md)._",
     ]
 
     with open(report_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
+
+    # Informe HTML visual (mismo contenido, formato tarjetas). No debe romper el
+    # run si falla: el .md es el canonico.
+    html_path = report_path[:-3] + ".html"
+    try:
+        with open(html_path, "w", encoding="utf-8") as f:
+            f.write(render_html(synthesis, state["run_id"]))
+    except Exception as exc:
+        logger.warning("[%s] No se pudo generar el informe HTML: %s", state["run_id"], exc)
 
     # Trazabilidad: volcado completo de la sintesis (propuesta cruda del LLM en
     # _top_picks_raw_llm + picks finales tras el risk gate + ajustes aplicados).
