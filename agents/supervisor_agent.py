@@ -40,6 +40,7 @@ from analysis.indicators import (
     calculate_indicators,
     crypto_ohlcv_to_dataframe,
 )
+from analysis.followup import build_followup_watch, classify_repeats
 from analysis.report_html import render_html
 from analysis.risk_manager import (
     apply_critique,
@@ -74,6 +75,7 @@ from storage.db import (
     AgentRun,
     TopPick,
     get_active_weights,
+    get_recent_top_picks,
     get_session,
     init_db,
     save_alert,
@@ -946,6 +948,24 @@ def generate_report_node(state: PipelineState) -> dict:
         if isinstance(v, dict) and v.get("ticker"):
             critic_by_ticker[str(v["ticker"]).upper()] = v
 
+    # Seguimiento entre runs (etiquetar, NO suprimir): un ticker ya senalado
+    # recientemente no se re-presenta como "nueva idea" (evita duplicar compra
+    # por inercia), y los picks previos que hoy no repiten se listan con su
+    # estado actual (senal de mantenimiento/salida para posiciones abiertas).
+    followup_cfg = state["watchlist"].get("analysis", {}).get("followup", {}) or {}
+    if followup_cfg.get("enabled", True):
+        lookback = int(followup_cfg.get("lookback_days", 14))
+        recent = get_recent_top_picks(lookback, exclude_run_id=state["run_id"])
+        n_rep = classify_repeats(picks, recent)
+        synthesis["_followup_watch"] = build_followup_watch(
+            recent, [p.get("ticker") for p in picks], state.get("analyses", []),
+        )
+        if n_rep or synthesis["_followup_watch"]:
+            logger.info(
+                "[%s] Follow-up: %d picks repetidos, %d ideas previas fuera del top",
+                state["run_id"], n_rep, len(synthesis["_followup_watch"]),
+            )
+
     lines: list[str] = [
         f"# Informe del scout small-cap -- {datetime.now().strftime('%d/%m/%Y %H:%M')}",
         "",
@@ -965,11 +985,9 @@ def generate_report_node(state: PipelineState) -> dict:
         "## Contexto de mercado",
         synthesis.get("market_context", "_N/A_"),
         "",
-        f"## Top {len(picks)} ideas",
-        "",
     ]
 
-    for pick in picks:
+    def _pick_block(pick: dict) -> list[str]:
         tk = pick.get("ticker", "").upper()
         conf_pct = int((pick.get("confidence") or 0) * 100)
         asymmetry = pick.get("asymmetry_ratio", "?")
@@ -978,12 +996,24 @@ def generate_report_node(state: PipelineState) -> dict:
         comp = pick.get("composite_score")
         comp_str = f"{float(comp):.1f}" if isinstance(comp, (int, float)) else "N/A"
         rec = str(pick.get("recommendation", "hold")).lower()
-        lines += [
+        block = [
             f"### {_semaforo(comp)} #{pick.get('rank', '?')} {tk} — "
             f"{_REC_ES.get(rec, rec.upper())}",
             "",
             f"> _{pick.get('thesis', pick.get('entry_rationale', 'N/A'))}_",
             "",
+        ]
+        fu = pick.get("_followup")
+        if fu:
+            delta = fu.get("delta")
+            delta_str = f"{delta:+}" if isinstance(delta, (int, float)) else "N/A"
+            block += [
+                f"> 🔄 **Seguimiento:** ya señalado el {fu.get('prev_date')} "
+                f"(composite {fu.get('prev_composite')} → {comp_str}, Δ{delta_str}). "
+                f"**Guía:** {fu.get('guidance')}",
+                "",
+            ]
+        block += [
             f"| Composite | Confianza | Asimetría | Tamaño | Horizonte | Setup |",
             "|---|---|---|---|---|---|",
             f"| **{comp_str}/10** | {conf_pct}% | {asymmetry}:1 | {position}% | "
@@ -1007,8 +1037,48 @@ def generate_report_node(state: PipelineState) -> dict:
         if crit and str(crit.get("verdict", "")).lower() in ("keep", "trim"):
             vlabel = "✅ validado" if crit.get("verdict") == "keep" else "✂️ reducido (trim)"
             reason = crit.get("reason") or crit.get("premortem") or ""
-            lines += [f"**Crítico (2ª opinión):** {vlabel} — {reason}", ""]
-        lines += ["---", ""]
+            block += [f"**Crítico (2ª opinión):** {vlabel} — {reason}", ""]
+        block += ["---", ""]
+        return block
+
+    new_picks = [p for p in picks if not p.get("_followup")]
+    repeat_picks = [p for p in picks if p.get("_followup")]
+
+    lines += [f"## 🆕 Nuevas ideas ({len(new_picks)})", ""]
+    if new_picks:
+        for pick in new_picks:
+            lines += _pick_block(pick)
+    else:
+        lines += ["_Ninguna: todas las ideas de hoy son continuación de señales previas._", ""]
+
+    if repeat_picks:
+        lines += [
+            f"## 🔄 Seguimiento de ideas previas ({len(repeat_picks)})",
+            "",
+            "_Ya señaladas en runs anteriores. Si ya tienes posición, usa la guía: "
+            "no dupliques la compra por inercia._",
+            "",
+        ]
+        for pick in repeat_picks:
+            lines += _pick_block(pick)
+
+    watch = synthesis.get("_followup_watch") or []
+    if watch:
+        lines += [
+            "## 👀 Ideas previas fuera del top de hoy",
+            "",
+            "_Señales recientes que hoy no repiten. Si mantienes posición, revisa la guía; "
+            "si no, ignóralas._",
+            "",
+            "| Ticker | Señalado | Composite entonces | Estado hoy | Guía |",
+            "|---|---|---|---|---|",
+        ]
+        for w in watch:
+            lines.append(
+                f"| {w['ticker']} | {w['prev_date']} | {w['prev_composite']} "
+                f"| {w['status']} | {w['guidance']} |"
+            )
+        lines.append("")
 
     # Resumen de exposicion sectorial
     if synthesis.get("sector_exposure"):

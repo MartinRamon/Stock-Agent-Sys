@@ -152,6 +152,16 @@ analysis:
   critique:
     enabled: true
 
+  # --- Seguimiento de picks entre runs (etiquetar, NO suprimir) ---
+  # Un ticker ya senalado en los ultimos lookback_days no se presenta como
+  # "nueva idea": va a la seccion Seguimiento con la evolucion de su score y
+  # una guia (mantener / valorar anadir / vigilar salida). Los picks previos
+  # que hoy NO repiten en el top se listan con su estado actual: esa es la
+  # senal de salida que una supresion ciega ocultaria.
+  followup:
+    enabled: true
+    lookback_days: 14
+
   # Pesos del composite score (pueden ser sobreescritos por auto-reweight)
   weights:                        # para stocks small-cap
     technical:   0.50             # timing es lo mas importante en small-cap

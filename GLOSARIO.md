@@ -217,6 +217,17 @@ fija igual para todas (p.ej. 0,25%) y de ahí deriva el tamaño: *size = riesgo 
 El "clima" general: **risk_on** (apetito de riesgo, más picks), **risk_off** (miedo,
 menos picks y más defensivo), **mixed** (mixto).
 
+### 🆕 Nueva idea vs 🔄 Seguimiento
+- **Nueva idea** — un ticker que NO estaba entre los picks de las últimas ~2 semanas.
+- **Seguimiento** — un ticker **ya señalado antes** que vuelve a salir. NO es una
+  orden de comprar otra vez: el informe muestra cómo evolucionó su score y una
+  **guía** (mantener / valorar añadir / vigilar salida). Si ya compraste con la
+  señal original, no dupliques la posición por inercia.
+- **Ideas previas fuera del top** — señales recientes que hoy **no** repiten. Si
+  su score se hundió o la recomendación cambió a venta, es tu **señal de salida**
+  para la posición que ya tienes; si simplemente no pasaron el screener, se
+  mantiene el plan original (stop/target del día del pick).
+
 ---
 
 ## 7. Métricas de RENDIMIENTO (panel `performance`)

@@ -366,6 +366,39 @@ def save_alert(run_id: str, ticker: str, severity: str, title: str, message: str
         )
 
 
+def get_recent_top_picks(days: int, exclude_run_id: Optional[str] = None) -> dict:
+    """
+    Pick MAS RECIENTE por ticker en los ultimos `days` dias, excluyendo
+    `exclude_run_id` (tipicamente el run actual, cuyos picks ya estan
+    persistidos cuando se genera el informe). Alimenta el seguimiento de
+    ideas entre runs (analysis/followup.py).
+
+    Devuelve {TICKER_UPPER: {ticker, picked_at, composite_score, rank}}.
+    """
+    from datetime import timedelta
+
+    cutoff = datetime.utcnow() - timedelta(days=days)
+    out: dict = {}
+    with get_session() as session:
+        q = (
+            session.query(TopPick)
+            .filter(TopPick.picked_at >= cutoff)
+            .order_by(TopPick.picked_at.desc())
+        )
+        if exclude_run_id:
+            q = q.filter(TopPick.run_id != exclude_run_id)
+        for p in q.all():
+            key = (p.ticker or "").upper()
+            if key and key not in out:   # orden desc -> el primero es el mas reciente
+                out[key] = {
+                    "ticker": p.ticker,
+                    "picked_at": p.picked_at.strftime("%Y-%m-%d"),
+                    "composite_score": p.composite_score,
+                    "rank": p.rank,
+                }
+    return out
+
+
 def get_historical_scores(ticker: str, limit: int = 30) -> list[dict]:
     with get_session() as session:
         rows = (

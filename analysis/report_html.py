@@ -43,6 +43,13 @@ h2 { font-size: 19px; margin: 34px 0 12px; border-bottom:1px solid #263043; padd
 .b-hold { background:#2b2b2b; color:#cbd5e1; }
 .b-keep { background:#0f3d28; color:#4ade80; }
 .b-trim { background:#3a2c12; color:#fbbf24; }
+.b-new { background:#12351f; color:#4ade80; }
+.b-follow { background:#3a2c12; color:#fbbf24; }
+.followup { background:#1c1710; border-left:3px solid #fbbf24; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:10px; }
+.followup b { color:#fbbf24; }
+table.watch { width:100%; border-collapse:collapse; font-size:13px; margin:8px 0; }
+table.watch th, table.watch td { text-align:left; padding:7px 9px; border-bottom:1px solid #263043; }
+table.watch th { color:#8b97ad; font-size:11px; text-transform:uppercase; letter-spacing:.4px; }
 .thesis { font-size:15px; color:#f1f5f9; margin:14px 0 6px; }
 .metrics { display:flex; gap:10px; flex-wrap:wrap; margin:14px 0; }
 .metric { flex:1; min-width:120px; background:#111827; border:1px solid #263043; border-radius:10px; padding:10px 12px; }
@@ -138,6 +145,21 @@ def _pick_card(p: dict, critic_by_ticker: dict) -> str:
                 f'<div class="critic"><b>Crítico (2ª opinión): {_esc(vlabel)}</b> — {_esc(reason)}</div>'
             )
 
+    # Seguimiento entre runs: banner con la evolucion del score y la guia.
+    fu = p.get("_followup")
+    if fu:
+        state_badge = '<span class="badge b-follow">🔄 seguimiento</span>'
+        delta = fu.get("delta")
+        delta_str = f"{delta:+}" if isinstance(delta, (int, float)) else "N/A"
+        followup_html = (
+            f'<div class="followup"><b>Ya señalado el {_esc(fu.get("prev_date"))}</b> '
+            f'(composite {_esc(fu.get("prev_composite"))} → {_esc(p.get("composite_score"))}, '
+            f'Δ{_esc(delta_str)}). <b>Guía:</b> {_esc(fu.get("guidance"))}</div>'
+        )
+    else:
+        state_badge = '<span class="badge b-new">🆕 nueva</span>'
+        followup_html = ""
+
     return f"""
     <div class="card">
       <div class="card-head">
@@ -146,9 +168,11 @@ def _pick_card(p: dict, critic_by_ticker: dict) -> str:
         <span class="name">{_esc(p.get('name', ''))}</span>
         <span class="badge b-{_esc(atype)}">{_esc(atype)}</span>
         <span class="badge b-{_esc(rec)}">{_esc(rec.replace('_',' '))}</span>
+        {state_badge}
       </div>
 
       <div class="thesis">{_esc(p.get('thesis') or p.get('entry_rationale') or 'N/A')}</div>
+      {followup_html}
 
       <div class="metrics">
         <div class="metric"><div class="k">Composite</div><div class="v" style="color:{comp_color}">{comp_str}</div></div>
@@ -189,8 +213,42 @@ def render_html(synthesis: dict, run_id: str) -> str:
         if isinstance(v, dict) and v.get("ticker"):
             critic_by_ticker[str(v["ticker"]).upper()] = v
 
-    cards = "".join(_pick_card(p, critic_by_ticker) for p in picks) or \
-        '<p class="sub">No hubo picks que superasen los filtros de riesgo en este run.</p>'
+    # Secciones: nuevas ideas vs seguimiento de senales previas.
+    new_picks = [p for p in picks if not p.get("_followup")]
+    repeat_picks = [p for p in picks if p.get("_followup")]
+
+    new_cards = "".join(_pick_card(p, critic_by_ticker) for p in new_picks) or \
+        '<p class="sub">Ninguna: todas las ideas de hoy son continuación de señales previas.</p>'
+    cards = f'<h2>🆕 Nuevas ideas ({len(new_picks)})</h2>{new_cards}'
+    if repeat_picks:
+        rep_cards = "".join(_pick_card(p, critic_by_ticker) for p in repeat_picks)
+        cards += (
+            f'<h2>🔄 Seguimiento de ideas previas ({len(repeat_picks)})</h2>'
+            '<p class="sub">Ya señaladas en runs anteriores. Si ya tienes posición, '
+            'usa la guía: no dupliques la compra por inercia.</p>'
+            f'{rep_cards}'
+        )
+    if not picks:
+        cards = '<p class="sub">No hubo picks que superasen los filtros de riesgo en este run.</p>'
+
+    # Ideas previas que hoy NO estan en el top: senal de mantenimiento/salida.
+    watch = synthesis.get("_followup_watch") or []
+    watch_html = ""
+    if watch:
+        rows = "".join(
+            f"<tr><td><b>{_esc(w.get('ticker'))}</b></td><td>{_esc(w.get('prev_date'))}</td>"
+            f"<td>{_esc(w.get('prev_composite'))}</td><td>{_esc(w.get('status'))}</td>"
+            f"<td>{_esc(w.get('guidance'))}</td></tr>"
+            for w in watch
+        )
+        watch_html = (
+            '<h2>👀 Ideas previas fuera del top de hoy</h2>'
+            '<p class="sub">Señales recientes que hoy no repiten. Si mantienes posición, '
+            'revisa la guía; si no, ignóralas.</p>'
+            '<table class="watch"><tr><th>Ticker</th><th>Señalado</th>'
+            '<th>Composite entonces</th><th>Estado hoy</th><th>Guía</th></tr>'
+            f'{rows}</table>'
+        )
 
     # Ajustes de la capa de riesgo (que cambió el sistema respecto a la propuesta del LLM)
     adjustments = synthesis.get("risk_adjustments") or []
@@ -257,9 +315,9 @@ def render_html(synthesis: dict, run_id: str) -> str:
 
   <div class="ctx"><b>Contexto de mercado.</b> {_esc(synthesis.get('market_context', 'N/A'))}</div>
 
-  <h2>Top {len(picks)} ideas</h2>
   {cards}
 
+  {watch_html}
   {adj_html}
   {sector_html}
   {avoid_html}
