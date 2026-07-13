@@ -223,7 +223,10 @@ def cmd_backtest() -> None:
     from storage.db import init_db
     init_db()
     n = run_pending_backtests()
-    console.print(f"[green]Evaluados {n} picks[/green]")
+    console.print(
+        f"[green]Evaluados {n} (pick, horizonte)[/green] "
+        "[dim]+ shadow-tracking de todos los finalistas (ver log)[/dim]"
+    )
 
 
 # ============================================================
@@ -461,6 +464,44 @@ def cmd_performance(
                 f"{p['alpha_pct']:+.2f}" if p['alpha_pct'] is not None else "N/A",
             )
         console.print(tbl)
+
+    # ---------- Scorecard del critico (Fase 1, via shadow) ----------
+    from analysis.performance import compute_critic_scorecard, compute_selection_value
+
+    scorecard = compute_critic_scorecard()
+    if scorecard:
+        tbl = Table(title="Scorecard del critico (retorno forward shadow, 30d)")
+        tbl.add_column("Veredicto", style="bold")
+        tbl.add_column("N", justify="right")
+        tbl.add_column("Ret medio", justify="right")
+        tbl.add_column("Win rate", justify="right")
+        for s in scorecard:
+            color = {"keep": "green", "trim": "yellow", "veto": "red"}.get(s["verdict"], "white")
+            tbl.add_row(
+                f"[{color}]{s['verdict']}[/{color}]",
+                str(s["n"]),
+                f"{s['mean_return']:+.2f}%",
+                f"{s['win_rate']}%",
+            )
+        console.print(tbl)
+        console.print(
+            "[dim]Si 'veto' NO rinde peor que 'keep', el critico no anade valor.[/dim]"
+        )
+
+    # ---------- Valor de la seleccion (Fase 1, via shadow) ----------
+    sel = compute_selection_value()
+    if sel:
+        def _fmt(v, n):
+            return f"{v:+.2f}%  (n={n})" if v is not None else "N/A"
+        console.print(Panel.fit(
+            f"[bold]Valor de la seleccion (retornos shadow, {sel['horizon_days']}d)[/bold]\n"
+            f"  Todos los analizados:     {_fmt(sel['mean_all'], sel['n_all'])}\n"
+            f"  Top-3 por composite:      {_fmt(sel['mean_top_composite'], sel['n_top_composite'])}\n"
+            f"  Picks finales (Opus+critico): {_fmt(sel['mean_picks'], sel['n_picks'])}\n\n"
+            "[dim]Si picks <= top-composite de forma persistente, la sintesis "
+            "no anade valor de seleccion.[/dim]",
+            border_style="cyan",
+        ))
 
     # ---------- Pesos sugeridos ----------
     if rep.suggested_weights:

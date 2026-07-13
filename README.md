@@ -313,8 +313,14 @@ de cada agente.
   + SPY como referencia.
 - **Dashboard de performance scout**: homerun rate, winner/loser ratio, Sortino, max DD del
   portafolio simulado, calibración de confidence. Comando `python main.py performance`.
+- **Capa de medición (Fase 1)**: entrada *ejecutable* (Open de la sesión siguiente, no el
+  cierre previo — sin look-ahead del gap); *shadow-tracking* del retorno forward de TODOS los
+  analizados (muestra descensurada para el reweight); *scorecard del crítico* (¿los `veto`
+  rinden peor que los `keep`?) y *valor de selección* (¿la síntesis+crítico baten al top por
+  composite puro?). Persistido en `shadow_results` / `critic_verdicts`.
 - **Auto-reweighting**: los pesos del composite (tech/fund/sent) se recalculan automáticamente
-  a partir de la correlación score-vs-outcome. Persiste histórico para auditoría.
+  a partir de la correlación score-vs-outcome (fuente *shadow*, gate de 100 muestras).
+  Persiste histórico para auditoría.
 - **Módulo de alertas** en BD + CLI `alerts`.
 - **Optimización mean-variance** en sandbox E2B (`optimize`).
 - **CLI Rich** con `screen`, `run`, `status`, `history`, `last-report`, `check`, `performance`,

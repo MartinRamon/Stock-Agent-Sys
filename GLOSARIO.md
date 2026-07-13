@@ -269,6 +269,32 @@ lo importante es recuperarse.
 Comprueba si la confianza del sistema es honesta: si dice "70% de confianza",
 ¿acierta ~70% de las veces? Si no, está sobre/infra-confiado.
 
+### Entrada ejecutable (executable entry)
+El precio al que **realmente** podrías comprar. El sistema decide antes de que
+abra el mercado (07:00), así que el primer precio comprable es la **apertura de
+la sesión siguiente**, no el cierre de ayer. Medir desde el cierre previo
+"regalaría" el salto de apertura (donde se concentra el movimiento de los
+catalyst plays) e inflaría los resultados. Por eso el backtester mide desde ahí.
+
+### Shadow-tracking (seguimiento en la sombra)
+El sistema mide el retorno **de TODOS los activos que analizó**, no solo de los
+3-4 picks finales. Sirve para dos cosas: (1) aprender qué agente predice bien
+con mucha más muestra y sin sesgo (si solo miras los elegidos, ya los filtró el
+propio selector), y (2) responder la pregunta clave de abajo.
+
+### Valor de la selección (selection value)
+Compara tres retornos medios: **todos** los analizados, el **top por composite**
+(selección mecánica, sin el LLM de síntesis), y los **picks finales** (Opus +
+crítico). Si los picks finales no baten al top-composite de forma persistente,
+significa que la capa cara de síntesis no está añadiendo valor de selección —
+mejor saberlo pronto para simplificar y ahorrar.
+
+### Scorecard del crítico
+Mide si el crítico adversarial acierta: compara el retorno de lo que marcó
+**keep** vs **trim** vs **veto**. Si los "veto" NO rinden peor que los "keep",
+el crítico no está aportando; si rinden mucho peor, funciona y se le puede dar
+más poder de decisión.
+
 ---
 
 ## 8. Chuleta rápida (lo mínimo para leer un pick)

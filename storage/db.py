@@ -140,7 +140,8 @@ class BacktestResult(Base):
     evaluated_at    = Column(DateTime, default=datetime.utcnow)
     horizon_days    = Column(Integer, index=True)   # 7, 14, 30, 60, 90
     days_elapsed    = Column(Integer)                # dias reales desde picked_at
-    entry_price     = Column(Float)
+    entry_price     = Column(Float)                  # precio en el momento del pick (cierre previo)
+    exec_entry_price = Column(Float, nullable=True)  # entrada EJECUTABLE: Open de la 1a sesion tras el pick
     exit_price      = Column(Float)
     return_pct      = Column(Float)              # return REALIZADO (honra stop/target intra-periodo)
     raw_return_pct  = Column(Float, nullable=True)  # return buy&hold al cierre del horizonte (sin stop)
@@ -176,6 +177,52 @@ class AgentWeights(Base):
     method             = Column(String(30))               # 'correlation' | 'manual'
     active             = Column(Boolean, default=True)    # solo la mas reciente esta activa
     notes              = Column(Text, nullable=True)
+
+
+class ShadowResult(Base):
+    """
+    Shadow-tracking (Fase 1, produccion 2026-07): retorno forward buy&hold de
+    TODOS los activos analizados, no solo de los top picks. Descensura el
+    aprendizaje de pesos (la correlacion score~retorno se media solo sobre los
+    elegidos: muestra sesgada por el propio selector) y permite medir si la
+    sintesis y el critico anaden valor sobre el composite puro.
+    Sin stops/targets: mide la SENAL, no la estrategia.
+    """
+    __tablename__ = "shadow_results"
+
+    id               = Column(Integer, primary_key=True)
+    analysis_id      = Column(Integer, index=True)      # FK logica a asset_analyses.id
+    run_id           = Column(String(36), index=True)
+    ticker           = Column(String(20), index=True)
+    asset_type       = Column(String(20))
+    horizon_days     = Column(Integer, index=True)
+    entry_price      = Column(Float)                    # precio en el analisis (cierre previo)
+    exec_entry_price = Column(Float, nullable=True)     # Open de la 1a sesion tras el analisis
+    exit_price       = Column(Float)
+    return_pct       = Column(Float)                    # buy&hold neto de friccion
+    benchmark_pct    = Column(Float, nullable=True)     # IWM (stocks) / BTC (crypto)
+    alpha_pct        = Column(Float, nullable=True)
+    evaluated_at     = Column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        Index("ix_shadow_analysis_h", "analysis_id", "horizon_days"),
+    )
+
+
+class CriticVerdict(Base):
+    """
+    Veredictos del critico adversarial por run/ticker (Fase 1). Permite medir
+    su hit-rate contra shadow_results: si los 'veto' no rinden peor que los
+    'keep', el critico no esta anadiendo valor.
+    """
+    __tablename__ = "critic_verdicts"
+
+    id         = Column(Integer, primary_key=True)
+    run_id     = Column(String(36), index=True)
+    ticker     = Column(String(20), index=True)
+    verdict    = Column(String(10))       # keep | trim | veto
+    reason     = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class Alert(Base):
@@ -229,6 +276,13 @@ def _migrate_sqlite() -> None:
                 "ALTER TABLE backtest_results ADD COLUMN raw_return_pct FLOAT"
             ))
         logger.info("Migrated backtest_results: added raw_return_pct column")
+
+    if cols and "exec_entry_price" not in cols:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "ALTER TABLE backtest_results ADD COLUMN exec_entry_price FLOAT"
+            ))
+        logger.info("Migrated backtest_results: added exec_entry_price column")
 
 
 def init_db() -> None:

@@ -73,6 +73,7 @@ from screeners.crypto_screener import screen_crypto
 from screeners.stock_screener import screen_stocks
 from storage.db import (
     AgentRun,
+    CriticVerdict,
     TopPick,
     get_active_weights,
     get_recent_top_picks,
@@ -794,6 +795,29 @@ def critique_node(state: PipelineState) -> dict:
         "[%s] Critique: %d veredictos (%d veto, %d trim)",
         state["run_id"], len(verdicts.get("verdicts", [])), n_veto, n_trim,
     )
+
+    # Scorecard (Fase 1): persistir los veredictos para poder medir el
+    # hit-rate del critico contra shadow_results (¿los vetados rinden peor?).
+    # El ticker se canonicaliza al del analysis (el LLM puede alterar mayus/
+    # minus en ids de crypto y romperia el join del scorecard).
+    try:
+        canonical = {str(t).upper(): t for t in by_ticker}
+        with get_session() as session:
+            for v in verdicts.get("verdicts", []):
+                if not isinstance(v, dict) or not v.get("ticker"):
+                    continue
+                tk = canonical.get(str(v["ticker"]).upper(), str(v["ticker"]))
+                session.add(CriticVerdict(
+                    run_id=state["run_id"],
+                    ticker=tk,
+                    verdict=str(v.get("verdict", "keep")).lower(),
+                    reason=(v.get("reason") or v.get("premortem") or "")[:1000],
+                ))
+    except Exception as exc:
+        logger.warning(
+            "[%s] No se pudieron persistir los veredictos del critico: %s",
+            state["run_id"], exc,
+        )
     return {"synthesis_result": result}
 
 

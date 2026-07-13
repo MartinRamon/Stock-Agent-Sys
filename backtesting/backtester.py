@@ -29,7 +29,13 @@ import yaml
 import yfinance as yf
 
 from collectors.crypto_collector import _HEADERS, _LIMITER, COINGECKO_BASE
-from storage.db import BacktestResult, TopPick, get_session
+from storage.db import (
+    AssetAnalysis,
+    BacktestResult,
+    ShadowResult,
+    TopPick,
+    get_session,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -39,23 +45,91 @@ HORIZONS = [7, 14, 30, 60, 90]
 # ============================================================
 # Precios historicos
 # ============================================================
-def _stock_price_on(ticker: str, target_date: datetime) -> Optional[float]:
-    """Precio de cierre del stock en `target_date` (toma la vela mas cercana)."""
-    try:
-        # Tomamos +-3 dias para cubrir fines de semana / festivos
-        start = (target_date - timedelta(days=3)).strftime("%Y-%m-%d")
-        end = (target_date + timedelta(days=3)).strftime("%Y-%m-%d")
-        hist = yf.Ticker(ticker).history(start=start, end=end, auto_adjust=True)
-        if hist.empty:
-            return None
-        # Busca la fecha mas cercana a target_date
-        hist.index = hist.index.tz_localize(None) if hist.index.tz else hist.index
-        deltas = (hist.index - target_date).to_series().abs()
-        nearest = hist.iloc[deltas.argmin()]
-        return float(nearest["Close"])
-    except Exception as exc:
-        logger.warning("stock price %s @ %s failed: %s", ticker, target_date.date(), exc)
+def _naive_index(hist: Optional[pd.DataFrame]) -> Optional[pd.DataFrame]:
+    """Indice datetime naive (sin tz) para comparar por fecha."""
+    if hist is None or hist.empty:
         return None
+    if getattr(hist.index, "tz", None) is not None:
+        hist = hist.copy()
+        hist.index = hist.index.tz_localize(None)
+    return hist
+
+
+def _fetch_history(ticker: str, start: datetime, end: datetime) -> Optional[pd.DataFrame]:
+    """
+    OHLCV diario de [start-5d, end+5d] en UNA descarga (antes se hacia una
+    llamada a Yahoo por cada horizonte + otra para el path: hasta 6 por pick).
+    Devuelve None si no hay datos.
+    """
+    try:
+        hist = yf.Ticker(ticker).history(
+            start=(start - timedelta(days=5)).strftime("%Y-%m-%d"),
+            end=(end + timedelta(days=5)).strftime("%Y-%m-%d"),
+            auto_adjust=True,
+        )
+        return _naive_index(hist)
+    except Exception as exc:
+        logger.warning("history %s failed: %s", ticker, exc)
+        return None
+
+
+def _first_open_on_or_after(hist: Optional[pd.DataFrame], when: datetime) -> Optional[float]:
+    """
+    Open de la PRIMERA sesion con fecha >= when. Es la ENTRADA EJECUTABLE:
+    el pipeline decide antes de la apertura (07:00 Madrid), asi que el primer
+    precio al que se puede comprar es la apertura de esa sesion. Medir desde
+    el cierre previo (entry_price del pick) regala el gap de apertura, que en
+    catalyst plays es justo donde se concentra el movimiento.
+    """
+    if hist is None or hist.empty:
+        return None
+    try:
+        mask = hist.index >= pd.Timestamp(when.date() if hasattr(when, "date") else when)
+        if not mask.any():
+            return None
+        o = hist.loc[mask].iloc[0].get("Open")
+        return float(o) if pd.notna(o) and o > 0 else None
+    except Exception:
+        return None
+
+
+def _close_nearest(
+    hist: Optional[pd.DataFrame],
+    when: datetime,
+    tolerance_days: int = 3,
+) -> Optional[float]:
+    """Close de la vela mas cercana a `when` (±tolerance_days por festivos)."""
+    if hist is None or hist.empty:
+        return None
+    try:
+        target = pd.Timestamp(when.date() if hasattr(when, "date") else when)
+        deltas = (hist.index - target).to_series().abs()
+        i = deltas.argmin()
+        if deltas.iloc[i] > pd.Timedelta(days=tolerance_days):
+            return None
+        c = hist.iloc[i].get("Close")
+        return float(c) if pd.notna(c) and c > 0 else None
+    except Exception:
+        return None
+
+
+def _path_extremes(
+    hist: Optional[pd.DataFrame],
+    start: datetime,
+    end: datetime,
+) -> tuple[Optional[float], Optional[float]]:
+    """(High maximo, Low minimo) en [start.date(), end.date()] o (None, None)."""
+    if hist is None or hist.empty:
+        return None, None
+    try:
+        lo = pd.Timestamp(start.date())
+        hi = pd.Timestamp(end.date())
+        window = hist.loc[(hist.index >= lo) & (hist.index <= hi)]
+        if window.empty:
+            return None, None
+        return float(window["High"].max()), float(window["Low"].min())
+    except Exception:
+        return None, None
 
 
 def _crypto_price_on(coin_id: str, target_date: datetime) -> Optional[float]:
@@ -81,74 +155,38 @@ def _crypto_price_on(coin_id: str, target_date: datetime) -> Optional[float]:
         return None
 
 
-def _path_hit_flags(pick, start: datetime, end: datetime) -> tuple[Optional[bool], Optional[bool]]:
+def _hit_flags_from_extremes(
+    path_high: Optional[float],
+    path_low: Optional[float],
+    target_level: Optional[float],
+    stop_level: Optional[float],
+) -> tuple[Optional[bool], Optional[bool]]:
     """
-    Devuelve (hit_target, hit_stop) MIRANDO EL PATH entre `start` y `end`,
-    no solo el precio final. En small-cap es comun ver +60% intra-mes que
-    luego retrocede a +5% al cierre; queremos saber si llego al target.
-
-    Devuelve (None, None) si no podemos resolver el path (p.ej. crypto via
-    /history que es 1 punto/dia y muy costoso, o si la API falla).
-
-    Solo soporta stocks por ahora (crypto path lookup gastaria mucho rate-limit).
+    (hit_target, hit_stop) mirando los extremos del PATH, no solo el cierre
+    final. (None, None) si el path no se pudo resolver. Funcion pura (testeable).
     """
-    if pick.asset_type == "crypto":
+    if path_high is None or path_low is None:
         return None, None
-    if not (pick.target_price or pick.stop_loss):
-        return False, False
-    try:
-        hist = yf.Ticker(pick.ticker).history(
-            start=start.strftime("%Y-%m-%d"),
-            # end es EXCLUSIVO en yfinance: +1d incluye la vela de target_date.
-            end=(end + timedelta(days=1)).strftime("%Y-%m-%d"),
-            auto_adjust=True,
-        )
-        if hist is None or hist.empty:
-            return None, None
-        hist.index = hist.index.tz_localize(None) if hist.index.tz else hist.index
-        # Bug #3: recortar EXACTAMENTE a [picked_at, target_date]. El padding
-        # anterior (start-1d .. end+1d sin recorte) dejaba que un target/stop
-        # tocado el dia ANTES del pick o el dia DESPUES del horizonte contara como
-        # hit -> fuga de look-back/look-ahead en hit_target_rate / hit_stop_rate.
-        lo = pd.Timestamp(start.date())
-        hi = pd.Timestamp(end.date())
-        hist = hist.loc[(hist.index >= lo) & (hist.index <= hi)]
-        if hist.empty:
-            return None, None
-        # High maximo / Low minimo en el periodo
-        path_high = float(hist["High"].max())
-        path_low = float(hist["Low"].min())
-        hit_t = (
-            pick.target_price is not None
-            and path_high >= pick.target_price
-        )
-        hit_s = (
-            pick.stop_loss is not None
-            and path_low <= pick.stop_loss
-        )
-        return hit_t, hit_s
-    except Exception as exc:
-        logger.debug("path_hit_flags %s failed: %s", pick.ticker, exc)
-        return None, None
+    hit_t = target_level is not None and path_high >= target_level
+    hit_s = stop_level is not None and path_low <= stop_level
+    return hit_t, hit_s
 
 
-def _benchmark_return(benchmark: str, start: datetime, end: datetime) -> Optional[float]:
-    """Return % del benchmark entre dos fechas."""
-    try:
-        hist = yf.Ticker(benchmark).history(
-            start=(start - timedelta(days=3)).strftime("%Y-%m-%d"),
-            end=(end + timedelta(days=3)).strftime("%Y-%m-%d"),
-            auto_adjust=True,
-        )
-        if len(hist) < 2:
-            return None
-        hist.index = hist.index.tz_localize(None) if hist.index.tz else hist.index
-        start_price = float(hist.iloc[(hist.index - start).to_series().abs().argmin()]["Close"])
-        end_price   = float(hist.iloc[(hist.index - end).to_series().abs().argmin()]["Close"])
-        return round(((end_price / start_price) - 1) * 100, 2)
-    except Exception as exc:
-        logger.warning("benchmark return failed: %s", exc)
+def _benchmark_window_return(
+    bench_hist: Optional[pd.DataFrame],
+    start: datetime,
+    end: datetime,
+) -> Optional[float]:
+    """
+    Return % del benchmark con la MISMA convencion que los picks: entrada en
+    el Open de la primera sesion >= start (simetria con la entrada ejecutable)
+    y salida en el Close mas cercano a end. Bruto (el coste se descuenta fuera).
+    """
+    entry = _first_open_on_or_after(bench_hist, start)
+    exit_p = _close_nearest(bench_hist, end)
+    if not entry or not exit_p:
         return None
+    return round((exit_p / entry - 1) * 100, 2)
 
 
 # ============================================================
@@ -279,6 +317,10 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
     # repetir la llamada a Alpha Vantage en los 5 horizontes del mismo pick
     # (free tier ~25 req/dia). Optional[bool]: True/False/None (ver helper).
     av_cache: dict[str, Optional[bool]] = {}
+    # ENTRADA EJECUTABLE (Fase 1): 1 descarga de historia por ticker (antes:
+    # 1 por horizonte + 1 para el path) y benchmark descargado UNA vez.
+    hist_cache: dict[str, Optional[pd.DataFrame]] = {}
+    bench_hist: Optional[pd.DataFrame] = None
 
     with get_session() as session:
         # Picks que aun no han completado todos los horizontes
@@ -288,6 +330,12 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
             .order_by(TopPick.picked_at.desc())
             .all()
         )
+
+        maybe_pending = [p for p in candidates if (now - p.picked_at).days >= HORIZONS[0]]
+        if maybe_pending:
+            bench_hist = _fetch_history(
+                benchmark, min(p.picked_at for p in maybe_pending), now,
+            )
 
         for pick in candidates:
             elapsed = (now - pick.picked_at).days
@@ -302,13 +350,41 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
                     pick.backtested = True
                 continue
 
+            # % de stop/target implicitos en el pick (definidos sobre su entry
+            # de cierre previo); se re-aplican sobre la entrada ejecutable para
+            # que los niveles reflejen lo que haria un trader con su fill real.
+            target_frac = (
+                (pick.target_price / pick.entry_price - 1)
+                if (pick.target_price and pick.entry_price) else None
+            )
+            stop_frac = (
+                (pick.stop_loss / pick.entry_price - 1)
+                if (pick.stop_loss and pick.entry_price) else None
+            )
+
+            # Entrada ejecutable: Open de la primera sesion tras el pick (stocks).
+            hist: Optional[pd.DataFrame] = None
+            eff_entry = pick.entry_price
+            entry_is_exec = False
+            if pick.asset_type != "crypto":
+                if pick.ticker not in hist_cache:
+                    hist_cache[pick.ticker] = _fetch_history(pick.ticker, pick.picked_at, now)
+                hist = hist_cache[pick.ticker]
+                open_entry = _first_open_on_or_after(hist, pick.picked_at)
+                if open_entry:
+                    eff_entry = open_entry
+                    entry_is_exec = True
+
+            target_level = eff_entry * (1 + target_frac) if target_frac is not None else None
+            stop_level = eff_entry * (1 + stop_frac) if stop_frac is not None else None
+
             evaluated_in_round: set[int] = set()
             for h in pending:
                 target_date = pick.picked_at + timedelta(days=h)
                 if pick.asset_type == "crypto":
                     exit_price = _crypto_price_on(pick.ticker, target_date)
                 else:
-                    exit_price = _stock_price_on(pick.ticker, target_date)
+                    exit_price = _close_nearest(hist, target_date)
 
                 # Tambien usamos hit_target/hit_stop intra-periodo si la API lo
                 # permite (path-dependent simplificado: si en cualquier momento
@@ -344,18 +420,17 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
                         # raw_return_pct sigue siendo el buy&hold-a-cero (-100%) para
                         # poder comparar. Sin esto, el -100% inflaba la cola de
                         # perdidas y contaminaba Sortino/MaxDD/auto-reweight.
-                        if (pick.stop_loss and pick.entry_price
-                                and pick.stop_loss < pick.entry_price):
-                            realized_pct = round(
-                                (pick.stop_loss / pick.entry_price - 1) * 100, 2)
+                        if stop_frac is not None and stop_frac < 0:
+                            realized_pct = round(stop_frac * 100, 2)
                             cost = _round_trip_cost_pct(pick.asset_type, bt_cfg)
                             realized_net_pct = round(realized_pct - cost, 2)
-                            exit_price = round(pick.stop_loss, 4)
+                            exit_price = round(eff_entry * (1 + stop_frac), 4)
                         else:
                             realized_net_pct = delisting_loss_pct
                             exit_price = round(
-                                pick.entry_price * (1 + delisting_loss_pct / 100), 4)
-                        bench_gross = _benchmark_return(benchmark, pick.picked_at, target_date)
+                                eff_entry * (1 + delisting_loss_pct / 100), 4)
+                        bench_gross = _benchmark_window_return(
+                            bench_hist, pick.picked_at, target_date)
                         bench_net = (round(bench_gross - bench_cost, 2)
                                      if bench_gross is not None else None)
                         alpha = (round(realized_net_pct - bench_net, 2)
@@ -366,6 +441,7 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
                             horizon_days=h,
                             days_elapsed=elapsed,
                             entry_price=pick.entry_price,
+                            exec_entry_price=round(eff_entry, 4) if entry_is_exec else None,
                             exit_price=exit_price,
                             return_pct=realized_net_pct,
                             raw_return_pct=delisting_loss_pct,
@@ -387,33 +463,40 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
                     # intentar este horizonte en el proximo run de backtest.
                     continue
 
-                # Return buy&hold al cierre del horizonte (sin stop/target).
-                raw_return_pct = round(((exit_price / pick.entry_price) - 1) * 100, 2)
+                # Return buy&hold al cierre del horizonte, desde la ENTRADA
+                # EJECUTABLE (sin stop/target).
+                raw_return_pct = round(((exit_price / eff_entry) - 1) * 100, 2)
 
                 # Path-dependent: si el activo toco target/stop entre picked_at
                 # y target_date, marcamos el flag. Mas realista que solo el
                 # check del exit_price (un activo puede haber subido +50%
                 # antes de retroceder a +5% al final del horizonte).
-                path_target, path_stop = _path_hit_flags(
-                    pick, pick.picked_at, target_date,
-                )
+                # Niveles re-derivados sobre la entrada ejecutable.
+                if pick.asset_type == "crypto":
+                    path_target, path_stop = None, None
+                else:
+                    p_high, p_low = _path_extremes(hist, pick.picked_at, target_date)
+                    path_target, path_stop = _hit_flags_from_extremes(
+                        p_high, p_low, target_level, stop_level,
+                    )
                 path_resolved = path_target is not None and path_stop is not None
 
                 # Flags finales: si el path no se pudo resolver (crypto o API
                 # caida) caemos al check del precio final.
                 hit_target = (
                     path_target if path_target is not None
-                    else (pick.target_price is not None and exit_price >= pick.target_price)
+                    else (target_level is not None and exit_price >= target_level)
                 )
                 hit_stop = (
                     path_stop if path_stop is not None
-                    else (pick.stop_loss is not None and exit_price <= pick.stop_loss)
+                    else (stop_level is not None and exit_price <= stop_level)
                 )
 
                 # Return REALIZADO honrando la gestion de riesgo definida en el
-                # pick. Si pudimos resolver el path intra-periodo (stocks):
-                #   - stop tocado  -> salimos en stop_loss
-                #   - target tocado -> salimos en target_price
+                # pick (en % sobre la entrada ejecutable). Si pudimos resolver
+                # el path intra-periodo (stocks):
+                #   - stop tocado  -> salimos en el nivel de stop
+                #   - target tocado -> salimos en el nivel de target
                 #   - ambos tocados -> asumimos STOP primero (convencion
                 #     conservadora: con velas diarias no sabemos el orden, y
                 #     sobreestimar ganancias es peor para un scout que ya
@@ -422,14 +505,10 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
                 # modelar salidas intra-periodo en crypto via /history).
                 realized_return_pct = raw_return_pct
                 if path_resolved:
-                    if hit_stop and pick.stop_loss:
-                        realized_return_pct = round(
-                            (pick.stop_loss / pick.entry_price - 1) * 100, 2
-                        )
-                    elif hit_target and pick.target_price:
-                        realized_return_pct = round(
-                            (pick.target_price / pick.entry_price - 1) * 100, 2
-                        )
+                    if hit_stop and stop_frac is not None:
+                        realized_return_pct = round(stop_frac * 100, 2)
+                    elif hit_target and target_frac is not None:
+                        realized_return_pct = round(target_frac * 100, 2)
 
                 # Realismo (Block D): el return guardado es NETO de friccion
                 # (comision + slippage ida y vuelta). raw_return_pct se mantiene
@@ -437,7 +516,10 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
                 cost = _round_trip_cost_pct(pick.asset_type, bt_cfg)
                 realized_net_pct = round(realized_return_pct - cost, 2)
 
-                bench_gross = _benchmark_return(benchmark, pick.picked_at, target_date)
+                # Benchmark con la MISMA convencion de entrada (Open) y una
+                # sola descarga por run.
+                bench_gross = _benchmark_window_return(
+                    bench_hist, pick.picked_at, target_date)
                 bench_net = (round(bench_gross - bench_cost, 2)
                              if bench_gross is not None else None)
                 alpha = (
@@ -451,6 +533,7 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
                     horizon_days=h,
                     days_elapsed=elapsed,
                     entry_price=pick.entry_price,
+                    exec_entry_price=round(eff_entry, 4) if entry_is_exec else None,
                     exit_price=exit_price,
                     return_pct=realized_net_pct,
                     raw_return_pct=raw_return_pct,
@@ -462,9 +545,11 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
                 evaluated_in_round.add(h)
                 total_evaluated += 1
                 logger.info(
-                    "Backtest %s h=%dd: entry=%.2f exit=%.2f net=%+.2f%% "
+                    "Backtest %s h=%dd: entry=%.2f%s exit=%.2f net=%+.2f%% "
                     "(raw=%+.2f%% cost=%.2f%%) alpha=%s hit_target=%s hit_stop=%s",
-                    pick.ticker, h, pick.entry_price, exit_price,
+                    pick.ticker, h, eff_entry,
+                    " (open ejecutable)" if entry_is_exec else " (cierre previo)",
+                    exit_price,
                     realized_net_pct, raw_return_pct, cost, alpha, hit_target, hit_stop,
                 )
 
@@ -474,8 +559,20 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
             if len(updated_horizons) >= len(HORIZONS):
                 pick.backtested = True
 
+    # Shadow-tracking (Fase 1): evalua TODOS los analizados, no solo picks.
+    # Se corre antes del auto-reweight para que este aprenda de la muestra
+    # completa (descensurada) en cuanto haya datos.
+    n_shadow = 0
+    try:
+        n_shadow = run_shadow_backtests(config_path)
+        if n_shadow:
+            logger.info("Shadow backtests: %d (analisis, horizonte) evaluados", n_shadow)
+    except Exception as exc:
+        logger.warning("Shadow backtests skipped: %s", exc)
+
     if total_evaluated > 0:
         _dump_summary()
+    if total_evaluated > 0 or n_shadow:
         # Tras un backtest, intenta recalcular pesos automaticamente
         try:
             from analysis.performance import auto_reweight
@@ -484,6 +581,171 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
             logger.warning("Auto-reweight skipped: %s", exc)
 
     return total_evaluated
+
+
+# ============================================================
+# Shadow-tracking (Fase 1): retorno forward de TODOS los analizados
+# ============================================================
+def _crypto_price_series(coin_id: str, days: int) -> Optional[pd.Series]:
+    """Serie DIARIA de precios del coin via /market_chart (UNA llamada)."""
+    from collectors.crypto_collector import fetch_crypto_market_chart
+
+    chart = fetch_crypto_market_chart(coin_id, days=days)
+    prices = (chart or {}).get("prices") or []
+    if not prices:
+        return None
+    s = pd.Series(
+        [p[1] for p in prices],
+        index=pd.to_datetime([p[0] for p in prices], unit="ms"),
+    )
+    return s.resample("1D").last().dropna()
+
+
+def _series_nearest(s: Optional[pd.Series], when: datetime, tolerance_days: int = 3) -> Optional[float]:
+    """Valor de la serie mas cercano a `when` (±tolerance_days)."""
+    if s is None or s.empty:
+        return None
+    try:
+        target = pd.Timestamp(when.date() if hasattr(when, "date") else when)
+        deltas = (s.index - target).to_series().abs()
+        i = deltas.argmin()
+        if deltas.iloc[i] > pd.Timedelta(days=tolerance_days):
+            return None
+        v = s.iloc[i]
+        return float(v) if v and v > 0 else None
+    except Exception:
+        return None
+
+
+def run_shadow_backtests(config_path: str = "config/watchlist.yaml", max_rows: int = 800) -> int:
+    """
+    Evalua el retorno forward buy&hold (neto de friccion, SIN stops/targets) de
+    TODOS los activos analizados, a los mismos horizontes que los picks.
+
+    Por que (Fase 1, produccion 2026-07):
+      1. Descensura el aprendizaje: la correlacion score~retorno se calculaba
+         solo sobre los picks elegidos (muestra censurada por el selector).
+      2. ~10x mas muestra por dia -> validacion estadistica meses antes.
+      3. Permite medir si la sintesis y el critico anaden valor sobre el
+         composite puro (compute_selection_value / compute_critic_scorecard).
+
+    Benchmark: IWM para stocks y BTC para crypto (la referencia justa de cada
+    universo). LIMITACION conocida: los activos sin precio se saltan y se
+    reintentan; un stock delisted solo se graba como -100% si Alpha Vantage
+    lo confirma (mismo oraculo que los picks).
+    """
+    cfg = _load_config(config_path)
+    bt_cfg = cfg.get("backtesting", {})
+    benchmark = bt_cfg.get("benchmark", "IWM")
+    delisting_loss_pct = float(bt_cfg.get("delisting_loss_pct", -100.0))
+    bench_cost = _benchmark_cost_pct(bt_cfg)
+
+    now = datetime.utcnow()
+    total = 0
+    hist_cache: dict[str, Optional[pd.DataFrame]] = {}
+    crypto_cache: dict[str, Optional[pd.Series]] = {}
+    av_cache: dict[str, Optional[bool]] = {}
+    btc_series: Optional[pd.Series] = None
+    btc_loaded = False
+
+    with get_session() as session:
+        rows = (
+            session.query(AssetAnalysis)
+            .filter(AssetAnalysis.price_at_analysis > 0)
+            .filter(AssetAnalysis.analyzed_at <= now - timedelta(days=HORIZONS[0]))
+            .order_by(AssetAnalysis.analyzed_at.desc())
+            .limit(max_rows)
+            .all()
+        )
+        if not rows:
+            return 0
+
+        done = {
+            (r.analysis_id, r.horizon_days)
+            for r in session.query(ShadowResult.analysis_id, ShadowResult.horizon_days).all()
+        }
+
+        oldest = min(r.analyzed_at for r in rows)
+        bench_hist = _fetch_history(benchmark, oldest, now)
+        max_days_back = min(365, (now - oldest).days + 8)
+
+        for a in rows:
+            elapsed = (now - a.analyzed_at).days
+            pending = [h for h in HORIZONS if elapsed >= h and (a.id, h) not in done]
+            if not pending:
+                continue
+
+            cost = _round_trip_cost_pct(a.asset_type, bt_cfg)
+
+            if a.asset_type == "crypto":
+                if a.ticker not in crypto_cache:
+                    crypto_cache[a.ticker] = _crypto_price_series(a.ticker, max_days_back)
+                series = crypto_cache[a.ticker]
+                if not btc_loaded:
+                    btc_series = _crypto_price_series("bitcoin", max_days_back)
+                    btc_loaded = True
+                eff_entry = a.price_at_analysis      # 24/7: ya ejecutable
+                exec_e = None
+                hist = None
+            else:
+                if a.ticker not in hist_cache:
+                    hist_cache[a.ticker] = _fetch_history(a.ticker, a.analyzed_at, now)
+                hist = hist_cache[a.ticker]
+                exec_e = _first_open_on_or_after(hist, a.analyzed_at)
+                eff_entry = exec_e or a.price_at_analysis
+                series = None
+
+            for h in pending:
+                tdate = a.analyzed_at + timedelta(days=h)
+                if a.asset_type == "crypto":
+                    exit_p = _series_nearest(series, tdate)
+                    bench_ret = None
+                    b0 = _series_nearest(btc_series, a.analyzed_at)
+                    b1 = _series_nearest(btc_series, tdate)
+                    if b0 and b1:
+                        bench_ret = round((b1 / b0 - 1) * 100 - bench_cost, 2)
+                else:
+                    exit_p = _close_nearest(hist, tdate)
+                    bg = _benchmark_window_return(bench_hist, a.analyzed_at, tdate)
+                    bench_ret = round(bg - bench_cost, 2) if bg is not None else None
+
+                if not exit_p or not eff_entry:
+                    # Sin precio: survivorship fix con el mismo oraculo que los
+                    # picks (solo -100% si Alpha Vantage confirma el delisting).
+                    if (a.asset_type != "crypto" and eff_entry
+                            and _is_delisted_stock(a.ticker)):
+                        if a.ticker not in av_cache:
+                            av_cache[a.ticker] = _alpha_vantage_confirms_delisting(a.ticker)
+                        if av_cache[a.ticker] is True:
+                            session.add(ShadowResult(
+                                analysis_id=a.id, run_id=a.run_id, ticker=a.ticker,
+                                asset_type=a.asset_type, horizon_days=h,
+                                entry_price=a.price_at_analysis,
+                                exec_entry_price=round(exec_e, 4) if exec_e else None,
+                                exit_price=round(eff_entry * (1 + delisting_loss_pct / 100), 4),
+                                return_pct=delisting_loss_pct,
+                                benchmark_pct=bench_ret,
+                                alpha_pct=(round(delisting_loss_pct - bench_ret, 2)
+                                           if bench_ret is not None else None),
+                            ))
+                            done.add((a.id, h))
+                            total += 1
+                    continue   # transitorio -> se reintenta en el proximo backtest
+
+                ret = round((exit_p / eff_entry - 1) * 100 - cost, 2)
+                alpha = round(ret - bench_ret, 2) if bench_ret is not None else None
+                session.add(ShadowResult(
+                    analysis_id=a.id, run_id=a.run_id, ticker=a.ticker,
+                    asset_type=a.asset_type, horizon_days=h,
+                    entry_price=a.price_at_analysis,
+                    exec_entry_price=round(exec_e, 4) if exec_e else None,
+                    exit_price=round(exit_p, 4), return_pct=ret,
+                    benchmark_pct=bench_ret, alpha_pct=alpha,
+                ))
+                done.add((a.id, h))
+                total += 1
+
+    return total
 
 
 def _dump_summary() -> None:

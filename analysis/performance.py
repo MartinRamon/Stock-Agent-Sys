@@ -29,6 +29,8 @@ from sqlalchemy import and_
 from storage.db import (
     AssetAnalysis,
     BacktestResult,
+    CriticVerdict,
+    ShadowResult,
     TopPick,
     get_session,
     save_weights,
@@ -282,25 +284,51 @@ def compute_horizon_stats(asset_type: Optional[str] = None) -> list[HorizonStats
 def compute_agent_contributions(
     horizon: int = DEFAULT_HORIZON,
     asset_type: Optional[str] = None,
+    source: str = "auto",
 ) -> list[AgentContribution]:
     """
     Mide cuanto predice cada agente el rendimiento real.
     Correlacion Spearman (de rangos) entre el score parcial (tech/fund/sent) y el
     return a `horizon` dias. Spearman es robusta a los outliers de small-cap.
+
+    `source` (Fase 1, produccion 2026-07):
+      - "shadow": retornos forward de TODOS los analizados (shadow_results).
+        Es la muestra DESCENSURADA: medir la correlacion solo sobre los picks
+        elegidos restringe el rango de scores (el selector ya filtro) y sesga
+        la correlacion. Ademas es ~10x mas muestra por dia.
+      - "picks": comportamiento historico (solo top picks backtesteados).
+      - "auto": shadow si hay datos; si no, picks.
     """
-    with get_session() as session:
-        q = (
-            session.query(AssetAnalysis, BacktestResult, TopPick)
-            .join(TopPick, and_(
-                TopPick.run_id == AssetAnalysis.run_id,
-                TopPick.ticker == AssetAnalysis.ticker,
-            ))
-            .join(BacktestResult, BacktestResult.pick_id == TopPick.id)
-            .filter(BacktestResult.horizon_days == horizon)
-        )
-        if asset_type:
-            q = q.filter(TopPick.asset_type == asset_type)
-        rows = q.all()
+    rows: list = []
+    if source in ("auto", "shadow"):
+        with get_session() as session:
+            q = (
+                session.query(AssetAnalysis, ShadowResult)
+                .join(ShadowResult, ShadowResult.analysis_id == AssetAnalysis.id)
+                .filter(ShadowResult.horizon_days == horizon)
+            )
+            if asset_type:
+                q = q.filter(AssetAnalysis.asset_type == asset_type)
+            rows = [(a, s, None) for a, s in q.all()]
+        if rows:
+            logger.info(
+                "Agent contributions: fuente shadow (n=%d, muestra descensurada)",
+                len(rows),
+            )
+    if not rows and source in ("auto", "picks"):
+        with get_session() as session:
+            q = (
+                session.query(AssetAnalysis, BacktestResult, TopPick)
+                .join(TopPick, and_(
+                    TopPick.run_id == AssetAnalysis.run_id,
+                    TopPick.ticker == AssetAnalysis.ticker,
+                ))
+                .join(BacktestResult, BacktestResult.pick_id == TopPick.id)
+                .filter(BacktestResult.horizon_days == horizon)
+            )
+            if asset_type:
+                q = q.filter(TopPick.asset_type == asset_type)
+            rows = q.all()
 
     if len(rows) < 3:
         return []
@@ -421,6 +449,113 @@ def top_bottom_picks(
     best = [fmt(br, p) for br, p in sorted_rows[:k]]
     worst = [fmt(br, p) for br, p in sorted_rows[-k:][::-1]]
     return best, worst
+
+
+# ============================================================
+# Scorecard del critico + valor de la seleccion (Fase 1, via shadow)
+# ============================================================
+def _aggregate_verdicts(rows) -> list[dict]:
+    """Agrega (verdict, return_pct) -> stats por veredicto. Funcion pura."""
+    by: dict = {}
+    for verdict, ret in rows:
+        if ret is None:
+            continue
+        by.setdefault(str(verdict).lower(), []).append(float(ret))
+    out: list[dict] = []
+    for v in ("keep", "trim", "veto"):
+        rets = by.get(v) or []
+        if rets:
+            out.append({
+                "verdict": v,
+                "n": len(rets),
+                "mean_return": round(sum(rets) / len(rets), 2),
+                "win_rate": round(sum(1 for r in rets if r > 0) / len(rets) * 100, 1),
+            })
+    return out
+
+
+def compute_critic_scorecard(horizon: int = DEFAULT_HORIZON) -> list[dict]:
+    """
+    Hit-rate del critico adversarial medido contra shadow_results: retorno
+    forward por veredicto (keep/trim/veto). Si los 'veto' NO rinden peor que
+    los 'keep', el critico no anade valor; si rinden mucho peor, esta
+    funcionando y se le puede dar mas poder. Shadow es la unica via de medir
+    los vetados: por definicion nunca llegan a top_picks/backtest_results.
+    """
+    with get_session() as session:
+        rows = (
+            session.query(CriticVerdict.verdict, ShadowResult.return_pct)
+            .join(AssetAnalysis, and_(
+                AssetAnalysis.run_id == CriticVerdict.run_id,
+                AssetAnalysis.ticker == CriticVerdict.ticker,
+            ))
+            .join(ShadowResult, and_(
+                ShadowResult.analysis_id == AssetAnalysis.id,
+                ShadowResult.horizon_days == horizon,
+            ))
+            .all()
+        )
+    return _aggregate_verdicts(rows)
+
+
+def compute_selection_value(
+    horizon: int = DEFAULT_HORIZON,
+    top_k: int = 3,
+    min_rows: int = 12,
+) -> Optional[dict]:
+    """
+    ¿Anaden valor la sintesis (Opus) y el critico sobre el composite puro?
+    Con retornos SHADOW homogeneos (buy&hold, sin stops) compara:
+      mean_all            media de TODOS los analizados
+      mean_top_composite  media del top-k por composite de cada run
+                          (seleccion mecanica, sin LLM de sintesis)
+      mean_picks          media de los que acabaron siendo top picks
+    Si mean_picks <= mean_top_composite de forma persistente, la capa de
+    sintesis+critico es coste sin valor de seleccion (mejor saberlo pronto).
+    Devuelve None con menos de `min_rows` filas shadow.
+    """
+    with get_session() as session:
+        rows = (
+            session.query(
+                AssetAnalysis.run_id, AssetAnalysis.ticker,
+                AssetAnalysis.composite_score, ShadowResult.return_pct,
+            )
+            .join(ShadowResult, ShadowResult.analysis_id == AssetAnalysis.id)
+            .filter(ShadowResult.horizon_days == horizon)
+            .all()
+        )
+        picked = {
+            (p.run_id, (p.ticker or "").upper())
+            for p in session.query(TopPick.run_id, TopPick.ticker).all()
+        }
+
+    rows = [r for r in rows if r[3] is not None]
+    if len(rows) < min_rows:
+        return None
+
+    all_rets = [r[3] for r in rows]
+    pick_rets = [r[3] for r in rows if (r[0], (r[1] or "").upper()) in picked]
+
+    by_run: dict = {}
+    for run_id, _ticker, comp, ret in rows:
+        by_run.setdefault(run_id, []).append((comp if comp is not None else -1.0, ret))
+    top_rets: list = []
+    for items in by_run.values():
+        items.sort(key=lambda x: x[0], reverse=True)
+        top_rets.extend(r for _, r in items[:top_k])
+
+    def _mean(xs):
+        return round(sum(xs) / len(xs), 2) if xs else None
+
+    return {
+        "horizon_days": horizon,
+        "n_all": len(all_rets),
+        "mean_all": _mean(all_rets),
+        "n_top_composite": len(top_rets),
+        "mean_top_composite": _mean(top_rets),
+        "n_picks": len(pick_rets),
+        "mean_picks": _mean(pick_rets),
+    }
 
 
 # ============================================================
