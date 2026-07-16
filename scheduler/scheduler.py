@@ -54,14 +54,19 @@ def main() -> None:
     watchlist = load_watchlist()
     schedule_time = watchlist["analysis"].get("schedule_time", "07:00")
     hour, minute = schedule_time.split(":")
+    # day_of_week vacio/null => diario; "mon" => solo lunes (run semanal).
+    dow = (watchlist["analysis"].get("schedule_day_of_week") or "").strip() or None
 
     scheduler = BlockingScheduler(timezone="Europe/Madrid")
 
+    trigger_kwargs = {"hour": int(hour), "minute": int(minute)}
+    if dow:
+        trigger_kwargs["day_of_week"] = dow
     scheduler.add_job(
         scheduled_analysis_run,
-        trigger=CronTrigger(hour=int(hour), minute=int(minute)),
-        id="daily_analysis",
-        name="Daily Multi-Agent Analysis",
+        trigger=CronTrigger(**trigger_kwargs),
+        id="scheduled_analysis",
+        name="Scheduled Multi-Agent Analysis",
         misfire_grace_time=3600,
         coalesce=True,
         max_instances=1,
@@ -79,7 +84,10 @@ def main() -> None:
         )
 
     logger.info("Scheduler started.")
-    logger.info("  - Analysis: every day at %s (Europe/Madrid)", schedule_time)
+    logger.info(
+        "  - Analysis: %s at %s (Europe/Madrid)",
+        f"every {dow}" if dow else "every day", schedule_time,
+    )
     logger.info("  - Backtest: every Sunday at 09:00")
     logger.info("Press Ctrl+C to stop")
 

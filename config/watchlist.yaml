@@ -28,7 +28,14 @@ stock_screener:
   universe:
     edgar:
       enabled: true              # se auto-desactiva si falta SEC_EDGAR_USER_AGENT
-      max_tickers: 1000          # muestra aleatoria/run (~N llamadas yfinance; sube para mas recall)
+      # TOPE POR RATE-LIMIT DE YAHOO: cada ticker del universo = 1 llamada de
+      # historial a yfinance en el screening, y ademas los 25 finalistas hacen
+      # ~2 llamadas cada uno. Yahoo (free) corta sobre ~550 llamadas/ventana;
+      # con 1000 el screening agotaba el cupo y los finalistas fallaban en
+      # bloque (YFRateLimitError) -> 0 stocks. 200 deja el total (~200 + 125
+      # estaticos + ~80 de detalle) bien por debajo del limite. Subir solo si
+      # se monitoriza que no aparecen YFRateLimitError, o con datos de pago.
+      max_tickers: 200           # muestra aleatoria/run rotatoria (semilla=fecha)
     finviz:
       enabled: false             # opt-in: requiere `pip install finvizfinance`
 
@@ -141,7 +148,8 @@ catalyst_screener:
 # --- Parametros de analisis ---
 analysis:
   period: "1y"                    # 1 año => EMA200 calculable (con 6mo salia NaN)
-  schedule_time: "07:00"
+  schedule_time: "09:00"          # hora (Europe/Madrid) del run programado
+  schedule_day_of_week: "mon"     # "" o null = diario; "mon" = solo lunes (semanal)
   top_n_results: 10
 
   # --- Critico adversarial (produccion 2026-07) ---
