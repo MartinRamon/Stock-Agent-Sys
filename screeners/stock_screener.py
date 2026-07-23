@@ -130,30 +130,18 @@ class StockCandidate:
     residual_momentum: Optional[float] = None  # retorno idiosincratico acumulado (%)
 
 
-@retry(stop=stop_after_attempt(2), wait=wait_exponential(min=1, max=5))
-def _fetch_screen_data(ticker: str, period: str = "1y", bench_close=None) -> Optional[dict]:
+def _compute_screen_data(hist, market_cap: Optional[float], bench_close=None) -> Optional[dict]:
     """
-    Descarga el minimo necesario para evaluar criterios de screening.
-    period="1y" garantiza que high_52w / low_52w sean realmente anuales (sin esto
-    el filtro 'near_52w_high_pct' estaba comparando contra el max de 3 meses).
-    Si se pasa `bench_close` (Close del benchmark), calcula tambien el momentum
-    residual (carril de descubrimiento independiente del momentum bruto).
+    Calcula el dict de criterios de screening a partir de un DataFrame OHLCV
+    (Open/High/Low/Close/Volume). PURO: no toca la red. Lo usan tanto el path
+    yfinance (_fetch_screen_data) como el path del store local (Polygon).
+
+    `market_cap` puede ser None (path Polygon: grouped daily no lo trae; el
+    filtro de tamano se aplica luego, sobre los finalistas).
     """
     try:
-        t = yf.Ticker(ticker)
-        hist = t.history(period=period, auto_adjust=True)
         if hist is None or hist.empty or len(hist) < 22:
             return None
-
-        # fast_info da market_cap SIN la llamada pesada de t.info (que escanea
-        # todo el quoteSummary y es el cuello de botella con ~150 tickers).
-        # name/sector se enriquecen despues, solo para los finalistas
-        # (ver screen_stocks fase 2), evitando ~150 llamadas .info lentas.
-        market_cap = 0.0
-        try:
-            market_cap = float(t.fast_info["market_cap"] or 0)
-        except Exception:
-            market_cap = 0.0
 
         price = float(hist["Close"].iloc[-1])
         avg_vol_20 = float(hist["Volume"].tail(20).mean())
@@ -164,8 +152,7 @@ def _fetch_screen_data(ticker: str, period: str = "1y", bench_close=None) -> Opt
             (price / float(hist["Close"].iloc[-63]) - 1) * 100
             if len(hist) >= 63 else None
         )
-        # 52w high/low REAL (no el max/min de 3mo como antes).
-        # Limitamos al ultimo ano para evitar drift con period mas largo.
+        # 52w high/low REAL. Limitamos al ultimo ano para evitar drift.
         win = hist.tail(252) if len(hist) > 252 else hist
         high_52w = float(win["High"].max())
         low_52w  = float(win["Low"].min())
@@ -197,11 +184,37 @@ def _fetch_screen_data(ticker: str, period: str = "1y", bench_close=None) -> Opt
             "rsi_14": rsi_14 if not math.isnan(rsi_14) else None,
             "pct_from_52w_high": (price / high_52w - 1) * 100 if high_52w else None,
             "pct_from_52w_low": (price / low_52w - 1) * 100 if low_52w else None,
-            "market_cap": market_cap,
+            "market_cap": market_cap if market_cap is not None else 0.0,
             "residual_momentum": residual_momentum,
             "sector": "Unknown",   # enriquecido en fase 2 (solo finalistas)
-            "name": ticker,        # idem
+            "name": None,          # idem (el caller pone el ticker por defecto)
         }
+    except Exception as exc:
+        logger.warning("compute_screen_data error: %s", exc)
+        return None
+
+
+@retry(stop=stop_after_attempt(2), wait=wait_exponential(min=1, max=5))
+def _fetch_screen_data(ticker: str, period: str = "1y", bench_close=None) -> Optional[dict]:
+    """
+    Path yfinance: descarga el historial + market_cap y delega el calculo en
+    _compute_screen_data. period="1y" para que high_52w/low_52w sean anuales.
+    """
+    try:
+        t = yf.Ticker(ticker)
+        hist = t.history(period=period, auto_adjust=True)
+        if hist is None or hist.empty or len(hist) < 22:
+            return None
+        # fast_info da market_cap SIN la llamada pesada de t.info.
+        market_cap = 0.0
+        try:
+            market_cap = float(t.fast_info["market_cap"] or 0)
+        except Exception:
+            market_cap = 0.0
+        data = _compute_screen_data(hist, market_cap, bench_close)
+        if data is not None:
+            data["name"] = ticker
+        return data
     except Exception as exc:
         logger.warning("Screen fetch failed for %s: %s", ticker, exc)
         return None
@@ -501,32 +514,55 @@ def screen_stocks(
     lanes_cfg = cfg.get("discovery_lanes", {}) or {}
     residual_cfg = lanes_cfg.get("residual_momentum", {}) or {}
 
-    logger.info("Screening %d tickers (workers=%d)...", len(universe), max_workers)
+    # Fuente de velas: "polygon" lee del cache local (sin limite de yfinance,
+    # cubre todo el universo) o "yfinance" (fetch por ticker, tope ~200 por el
+    # rate-limit). Default yfinance para no romper si Polygon no esta configurado.
+    data_source = str(cfg.get("data_source", "yfinance")).lower()
+    bench_ticker = residual_cfg.get("benchmark", "SPY")
 
-    # Benchmark para momentum residual: una sola descarga compartida por todos
-    # los tickers. Si falla, el carril residual simplemente no aporta nombres.
-    bench_close = None
-    if residual_cfg.get("enabled"):
-        bench_ticker = residual_cfg.get("benchmark", "SPY")
-        try:
-            bh = yf.Ticker(bench_ticker).history(period="1y", auto_adjust=True)
-            if bh is not None and not bh.empty:
-                bench_close = bh["Close"]
-        except Exception as exc:
-            logger.warning("Benchmark %s fetch for residual momentum failed: %s", bench_ticker, exc)
+    logger.info(
+        "Screening %d tickers (source=%s, workers=%d)...",
+        len(universe), data_source, max_workers,
+    )
 
     results: dict[str, dict] = {}
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        futures = {pool.submit(_fetch_screen_data, t, "1y", bench_close): t for t in universe}
-        for fut in as_completed(futures):
-            t = futures[fut]
-            data = fut.result()
+    # require_market_cap: con Polygon el grouped-daily no trae market cap, asi que
+    # el filtro de tamano se difiere a los finalistas (ver collect_data_node).
+    require_market_cap = bool(cfg.get("require_market_cap", True))
+
+    if data_source == "polygon":
+        from collectors.polygon_collector import bars_dataframe
+        bench_close = None
+        if residual_cfg.get("enabled"):
+            bdf = bars_dataframe(bench_ticker)
+            bench_close = bdf["Close"] if bdf is not None else None
+        for t in universe:
+            t = str(t).upper()   # defensa: YAML puede colar bools (ON/NO/YES...)
+            hdf = bars_dataframe(t)
+            data = _compute_screen_data(hdf, None, bench_close)
             if data:
+                data["name"] = t
                 results[t] = data
+        require_market_cap = False   # sin market cap en el store -> diferido
+    else:
+        # Benchmark para momentum residual: una sola descarga compartida.
+        bench_close = None
+        if residual_cfg.get("enabled"):
+            try:
+                bh = yf.Ticker(bench_ticker).history(period="1y", auto_adjust=True)
+                if bh is not None and not bh.empty:
+                    bench_close = bh["Close"]
+            except Exception as exc:
+                logger.warning("Benchmark %s fetch for residual momentum failed: %s", bench_ticker, exc)
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futures = {pool.submit(_fetch_screen_data, t, "1y", bench_close): t for t in universe}
+            for fut in as_completed(futures):
+                t = futures[fut]
+                data = fut.result()
+                if data:
+                    results[t] = data
 
     logger.info("Fetched data for %d/%d tickers", len(results), len(universe))
-
-    require_market_cap = bool(cfg.get("require_market_cap", True))
 
     def _passes_hard_filters(data: dict) -> bool:
         # Filtros duros comunes a TODOS los carriles (liquidez/tamano/precio).

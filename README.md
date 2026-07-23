@@ -96,6 +96,29 @@ Modelos asignados (configurables en `config/litellm_config.yaml`):
 **Regla de oro:** los collectors y los indicadores se calculan en Python puro.
 Los LLMs nunca recalculan números, sólo los interpretan.
 
+### Fuente de datos del screening: yfinance (default) o Polygon
+
+Por defecto el screening usa **yfinance**, que topa el rate-limit de Yahoo (~550
+llamadas/ventana), por lo que el universo se limita (`edgar.max_tickers: 200`).
+
+Para screenear **todo el universo sin límite**, activa **Polygon**: su endpoint
+*grouped daily* trae el OHLCV de todo el mercado US en 1 llamada/día, que se
+guarda en un cache local (`daily_bars`) del que lee el screener (0 llamadas en
+vivo). El market cap (que el grouped-daily no incluye) se aplica diferido sobre
+los finalistas.
+
+```powershell
+# 1. Clave gratis (Basic, sin tarjeta): https://polygon.io/dashboard/signup
+#    -> POLYGON_API_KEY=... en .env
+# 2. Bootstrap del histórico (~280 llamadas; free tier 5/min -> por tandas)
+python main.py update-prices --max-calls 60      # repite hasta "dias pendientes: 0"
+# 3. Activa el path en config/watchlist.yaml
+#    stock_screener.data_source: "polygon"   (y sube edgar.max_tickers si quieres)
+```
+
+Después, cada run refresca el cache de forma incremental (solo los días nuevos).
+Si `POLYGON_API_KEY` falta, degrada a yfinance solo.
+
 ---
 
 ## Setup inicial (Windows / PowerShell)

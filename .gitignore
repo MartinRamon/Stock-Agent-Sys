@@ -12,9 +12,11 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Base de datos local
+# Base de datos local (incluye ficheros temporales de SQLite en modo WAL)
 storage/*.db
 storage/*.db-journal
+storage/*.db-shm
+storage/*.db-wal
 
 # Outputs generados
 outputs/reports/*.md

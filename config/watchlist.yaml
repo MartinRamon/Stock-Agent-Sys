@@ -14,6 +14,18 @@ strategy:
 
 # --- Criterios de screening de stocks ---
 stock_screener:
+  # Fuente de velas para el screening:
+  #   "yfinance" (default): fetch por ticker; topa el rate-limit de Yahoo, por
+  #     eso el universo se limita (edgar.max_tickers ~200).
+  #   "polygon": lee de un cache local poblado por Polygon grouped-daily (1
+  #     llamada = todo el mercado US/dia). Sin limite practico de universo.
+  #     Requiere POLYGON_API_KEY y un bootstrap inicial: `python main.py update-prices`.
+  data_source: "yfinance"
+  # Ajustes del path polygon (ignorados con yfinance):
+  polygon_days_back: 400             # ventana de historial en el store (~1.5 anyos)
+  polygon_update_max_calls: 20       # tope de llamadas del refresco incremental por run
+  polygon_prefilter_multiple: 3      # pool = max_candidates x N antes del filtro de market cap
+
   # Market cap en USD. $100M-$5B es small-cap puro / lower-mid
   min_market_cap: 100_000_000
   max_market_cap: 5_000_000_000

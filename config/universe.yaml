@@ -47,7 +47,7 @@ stocks_usa:
   - SITM    # SiTime
   - INDI    # Indie Semiconductor
   - WOLF    # Wolfspeed
-  - ON      # ON Semiconductor
+  - "ON"    # ON Semiconductor (comillas: sin ellas YAML lo parsea como booleano True)
   - QRVO    # Qorvo
 
   # EV / clean energy / batteries

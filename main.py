@@ -230,6 +230,40 @@ def cmd_backtest() -> None:
 
 
 # ============================================================
+@app.command("update-prices")
+def cmd_update_prices(
+    days_back: int = typer.Option(400, help="Ventana de historial a rellenar (dias naturales)"),
+    max_calls: int = typer.Option(60, help="Tope de llamadas esta pasada (free tier: 5/min)"),
+) -> None:
+    """
+    Rellena el cache local de velas diarias con Polygon (grouped daily).
+    Idempotente: salta las fechas ya presentes. El bootstrap de ~1.5 anyos son
+    ~280 llamadas; en el free tier (5/min) hazlo por tandas repitiendo el comando
+    (p.ej. --max-calls 60 varias veces) hasta que 'dias pendientes' sea 0.
+    """
+    from collectors.polygon_collector import polygon_available, update_price_store
+    from storage.db import init_db
+
+    init_db()
+    if not polygon_available():
+        console.print("[red]POLYGON_API_KEY no configurada. Edita .env.[/red]")
+        raise typer.Exit(code=1)
+
+    console.print(f"[cyan]Actualizando cache de precios (max {max_calls} llamadas)...[/cyan]")
+    stats = update_price_store(days_back=days_back, max_calls=max_calls)
+    console.print(
+        f"[green]Dias nuevos: {stats['days_fetched']} | "
+        f"velas insertadas: {stats['bars_inserted']} | "
+        f"dias pendientes: {stats['days_pending']}[/green]"
+    )
+    if stats["days_pending"] > 0:
+        console.print(
+            "[yellow]Quedan dias por descargar. Repite el comando "
+            "(el free tier limita a 5/min).[/yellow]"
+        )
+
+
+# ============================================================
 @app.command("optimize")
 def cmd_optimize(tickers: list[str] = typer.Argument(..., help="Tickers a optimizar")) -> None:
     """Optimizacion mean-variance de un portfolio via sandbox E2B."""
@@ -702,12 +736,22 @@ def cmd_check() -> None:
     checks: list[tuple[str, str]] = []
 
     # GOOGLE_API_KEY ya no se usa: tecnico+sentiment corren en gpt-4o-mini (OpenAI).
+    # SEC_EDGAR_USER_AGENT y POLYGON son opcionales (amplian universo / evitan
+    # el rate-limit de yfinance) pero se muestran para diagnostico.
     for var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY",
-                "NEWS_API_KEY", "E2B_API_KEY"):
+                "NEWS_API_KEY", "SEC_EDGAR_USER_AGENT", "POLYGON_API_KEY",
+                "E2B_API_KEY"):
         val = os.getenv(var, "")
-        # Un placeholder puede ser "REEMPLAZAR", "sk-REEMPLAZAR", "sk-ant-REEMPLAZAR"...
-        # -> tratamos como no configurado si contiene "REEMPLAZAR" en cualquier parte.
-        if val and "REEMPLAZAR" not in val.upper():
+        # Placeholders conocidos: "REEMPLAZAR" (varias claves) o la plantilla de
+        # SEC_EDGAR_USER_AGENT ("Nombre Apellido tuemail@dominio.com").
+        low = val.upper()
+        is_placeholder = (
+            not val
+            or "REEMPLAZAR" in low
+            or "NOMBRE APELLIDO" in low
+            or "TUEMAIL@DOMINIO" in low
+        )
+        if not is_placeholder:
             checks.append((var, "[green]OK[/green]"))
         else:
             checks.append((var, "[yellow]NO CONFIGURADO[/yellow]"))

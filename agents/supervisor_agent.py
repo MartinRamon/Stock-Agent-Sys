@@ -230,7 +230,38 @@ def collect_data_node(state: PipelineState) -> dict:
     static_stock_universe = (universe.get("stocks_usa") or []) + (universe.get("stocks_europe") or [])
     stock_universe = build_stock_universe(static_stock_universe, stock_cfg)
 
-    stock_candidates = screen_stocks(stock_universe, stock_cfg)
+    # Fuente de precios del screening. Con "polygon", el cache local (grouped
+    # daily) permite screenear TODO el universo sin el rate-limit de yfinance;
+    # ademas se refresca de forma incremental antes del screen. El market cap
+    # (que el grouped-daily no trae) se aplica DIFERIDO sobre los finalistas.
+    data_source = str(stock_cfg.get("data_source", "yfinance")).lower()
+    defer_market_cap = False
+    if data_source == "polygon":
+        from collectors.polygon_collector import polygon_available, update_price_store
+        if polygon_available():
+            up = update_price_store(
+                days_back=int(stock_cfg.get("polygon_days_back", 400)),
+                max_calls=int(stock_cfg.get("polygon_update_max_calls", 20)),
+            )
+            logger.info("[%s] [POLYGON] store update: %s", state["run_id"], up)
+            defer_market_cap = True
+        else:
+            logger.warning(
+                "[%s] data_source=polygon pero POLYGON_API_KEY ausente; usando yfinance",
+                state["run_id"],
+            )
+            data_source = "yfinance"
+
+    # Con market cap diferido, pedimos un pool MAS GRANDE al screener (el filtro
+    # de tamano se aplica luego sobre los finalistas con detalle de yfinance),
+    # para que tras filtrar sigan quedando suficientes small-caps.
+    max_cand = int(stock_cfg.get("max_candidates", 25))
+    if defer_market_cap:
+        mult = int(stock_cfg.get("polygon_prefilter_multiple", 3))
+        screen_cfg = dict(stock_cfg, max_candidates=max_cand * mult, data_source="polygon")
+    else:
+        screen_cfg = stock_cfg
+    stock_candidates = screen_stocks(stock_universe, screen_cfg)
     crypto_candidates = screen_crypto(crypto_cfg)
 
     # ---- 2. FETCH datos completos de los finalistas ----
@@ -242,6 +273,33 @@ def collect_data_node(state: PipelineState) -> dict:
         state["run_id"], len(finalist_tickers), len(crypto_candidates),
     )
     stocks = fetch_stock_data(finalist_tickers, period) if finalist_tickers else {}
+
+    # Market cap DIFERIDO (path polygon): filtra los finalistas al rango small-cap
+    # ahora que fetch_stock_data trajo el market_cap real, y trunca al tope. Se
+    # respeta el orden por momentum del screener (stock_candidates ya viene asc->desc).
+    if defer_market_cap and stocks:
+        min_mc = stock_cfg.get("min_market_cap", 0)
+        max_mc = stock_cfg.get("max_market_cap", float("inf"))
+        kept: dict = {}
+        kept_cands: list = []
+        for cand in stock_candidates:
+            d = stocks.get(cand.ticker)
+            if not d:
+                continue
+            mc = (d.get("fundamentals", {}).get("market_cap")) or 0
+            if min_mc <= mc <= max_mc:
+                cand.market_cap = mc
+                kept[cand.ticker] = d
+                kept_cands.append(cand)
+            if len(kept) >= max_cand:
+                break
+        logger.info(
+            "[%s] [POLYGON] market cap diferido: %d finalistas tras filtro small-cap",
+            state["run_id"], len(kept),
+        )
+        stocks = kept
+        stock_candidates = kept_cands
+        finalist_tickers = list(stocks.keys())
 
     # Enriquecer datos con el resultado del screener (why_passed, momentum_score)
     for cand in stock_candidates:

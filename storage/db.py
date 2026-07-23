@@ -238,6 +238,30 @@ class Alert(Base):
     acknowledged = Column(Boolean, default=False)
 
 
+class DailyBar(Base):
+    """
+    Cache local de velas diarias (produccion 2026-07). Poblado por el colector
+    Polygon (grouped daily: 1 llamada = TODO el mercado US de un dia), lo que
+    elimina el cuello de botella de yfinance en el screening. El screener lee de
+    aqui (0 llamadas en vivo) y puede cubrir todo el universo, no ~200 tickers.
+    'date' es YYYY-MM-DD (str) para dedup trivial y comparacion lexicografica.
+    """
+    __tablename__ = "daily_bars"
+
+    id     = Column(Integer, primary_key=True)
+    ticker = Column(String(20), index=True)
+    date   = Column(String(10), index=True)   # YYYY-MM-DD
+    open   = Column(Float)
+    high   = Column(Float)
+    low    = Column(Float)
+    close  = Column(Float)
+    volume = Column(Float)
+
+    __table_args__ = (
+        Index("ix_bar_ticker_date", "ticker", "date", unique=True),
+    )
+
+
 # ============================================================
 # Helpers
 # ============================================================
@@ -471,3 +495,47 @@ def get_historical_scores(ticker: str, limit: int = 30) -> list[dict]:
             }
             for r in rows
         ]
+
+
+# ============================================================
+# Cache local de velas diarias (Polygon)
+# ============================================================
+def stored_bar_dates() -> set:
+    """Fechas (YYYY-MM-DD) ya presentes en daily_bars. Para dedup del update."""
+    with get_session() as session:
+        return {d[0] for d in session.query(DailyBar.date).distinct().all()}
+
+
+def upsert_daily_bars(rows: list[dict]) -> int:
+    """
+    Inserta velas (dicts con ticker/date/open/high/low/close/volume) ignorando
+    las que ya existan (unique ticker+date). Devuelve cuantas se insertaron.
+    """
+    if not rows:
+        return 0
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+    stmt = sqlite_insert(DailyBar.__table__).prefix_with("OR IGNORE")
+    with get_session() as session:
+        result = session.execute(stmt, rows)
+        return result.rowcount or 0
+
+
+def get_bars(ticker: str, limit_days: int = 400) -> list[tuple]:
+    """
+    Ultimas `limit_days` velas de `ticker` del store, ordenadas ASC por fecha.
+    Devuelve [(date, open, high, low, close, volume), ...]. El colector las
+    convierte a DataFrame para reutilizar la logica del screener.
+    """
+    with get_session() as session:
+        rows = (
+            session.query(
+                DailyBar.date, DailyBar.open, DailyBar.high,
+                DailyBar.low, DailyBar.close, DailyBar.volume,
+            )
+            .filter(DailyBar.ticker == ticker.upper())
+            .order_by(DailyBar.date.desc())
+            .limit(limit_days)
+            .all()
+        )
+    return list(reversed(rows))
