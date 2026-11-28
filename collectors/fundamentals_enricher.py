@@ -76,14 +76,16 @@ def enrich_fundamentals(
 
     def _enrich_one(ticker: str) -> tuple[str, bool, bool]:
         fund = stocks[ticker]["fundamentals"]
-        got_finra = got_sec = False
-        try:
-            si = fetch_short_interest(ticker)
-            if si:
-                _merge_finra(fund, si)
-                got_finra = True
-        except Exception as exc:
-            logger.debug("FINRA enrich %s: %s", ticker, exc)
+        got_finra = fund.get("short_interest_source") == "finra"
+        got_sec = False
+        if not got_finra:
+            try:
+                si = fetch_short_interest(ticker)
+                if si:
+                    _merge_finra(fund, si)
+                    got_finra = True
+            except Exception as exc:
+                logger.debug("FINRA enrich %s: %s", ticker, exc)
         if sec_ok:
             try:
                 sf = fetch_sec_fundamentals(ticker)
@@ -99,9 +101,14 @@ def enrich_fundamentals(
             stats["finra"] += int(got_finra)
             stats["sec_fund"] += int(got_sec)
 
-    # Insiders: subset prioritaria. SEC Form 4 primero, fallback yfinance.
+    # Insiders: subset prioritaria (catalysts + rescatados por carriles).
+    # Si ya vino precargado del carril insider_cluster, no repetimos la descarga.
     for ticker in insider_tickers:
         if ticker not in stocks:
+            continue
+        existing = (stocks[ticker].get("fundamentals") or {}).get("insider_transactions")
+        if isinstance(existing, dict) and (existing.get("n_buys", 0) + existing.get("n_sells", 0) > 0):
+            stats["insider"] += 1
             continue
         ins = None
         if sec_ok:

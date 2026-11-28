@@ -169,16 +169,67 @@ def _ticker_query(ticker: str, name: Optional[str] = None) -> str:
     return f'"{ticker}"'
 
 
+def fetch_yfinance_news(ticker: str, max_items: int = 8) -> list[dict]:
+    """
+    Noticias gratuitas por ticker via yfinance (PR Newswire, GlobeNewswire,
+    BusinessWire, Yahoo Finance). Cubre el punto ciego de hard_negative_veto
+    para los finalistas que quedan fuera de la cuota de NewsAPI (o sin key).
+    Soporta tanto el esquema legacy de yfinance como el esquema anidado `content`.
+    """
+    try:
+        import yfinance as yf
+        raw_items = yf.Ticker(ticker).news or []
+    except Exception as exc:
+        logger.debug("yfinance news %s failed: %s", ticker, exc)
+        return []
+
+    out: list[dict] = []
+    for item in raw_items[:max_items]:
+        if not isinstance(item, dict):
+            continue
+        content = item.get("content") if isinstance(item.get("content"), dict) else item
+        title = (content.get("title") or "").strip()
+        if not title:
+            continue
+        desc = content.get("summary") or content.get("description") or ""
+        provider = content.get("provider")
+        source = (
+            (provider.get("displayName") if isinstance(provider, dict) else None)
+            or content.get("publisher")
+            or "yahoo_finance"
+        )
+        canon = content.get("canonicalUrl")
+        url = (
+            (canon.get("url") if isinstance(canon, dict) else None)
+            or content.get("link")
+            or content.get("url")
+            or ""
+        )
+        published = content.get("pubDate") or content.get("providerPublishTime") or ""
+        out.append({
+            "title":       title,
+            "description": _truncate(str(desc)),
+            "source":      str(source),
+            "published":   str(published),
+            "url":         str(url),
+        })
+    return out
+
+
 def fetch_all_news(
     tickers: list[str],
     *,
     ticker_names: Optional[dict[str, str]] = None,
     priority_tickers: Optional[set[str]] = None,
     max_ticker_queries: int = 12,
+    use_yfinance_fallback: bool = True,
 ) -> dict:
     """
     Recolecta noticias del mercado general y por ticker (solo stocks).
-    `priority_tickers` (con earnings/catalysts) tienen prioridad en la cuota de NewsAPI.
+    `priority_tickers` (con earnings/catalysts) tienen prioridad en NewsAPI.
+    Cualquier ticker que reciba < 3 articulos de NewsAPI (incluidos los que
+    quedan fuera de cuota) se complementa gratis con `fetch_yfinance_news`
+    para garantizar cobertura del 100% para `hard_negative_veto`.
     """
     market_query = "stock market earnings Federal Reserve inflation rates"
 
@@ -193,6 +244,21 @@ def fetch_all_news(
     for t in selected:
         q = _ticker_query(t, ticker_names.get(t))
         ticker_news[t] = fetch_newsapi(q, days_back=3)
+
+    if use_yfinance_fallback and tickers:
+        need_yf = [t for t in tickers if len(ticker_news.get(t) or []) < 3]
+        if need_yf:
+            with ThreadPoolExecutor(max_workers=min(6, len(need_yf))) as pool:
+                futs = {pool.submit(fetch_yfinance_news, t): t for t in need_yf}
+                for fut in as_completed(futs):
+                    t = futs[fut]
+                    try:
+                        extra = fut.result() or []
+                    except Exception:
+                        extra = []
+                    if extra:
+                        merged = _dedupe_by_url((ticker_news.get(t) or []) + extra)
+                        ticker_news[t] = merged
 
     return {
         "market_general":  _dedupe_by_url(fetch_newsapi(market_query) + fetch_rss_feeds()),
