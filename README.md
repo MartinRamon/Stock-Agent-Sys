@@ -2,11 +2,9 @@
 
 Sistema autónomo multi-agente para **descubrir small/mid-caps con potencial asimétrico**.
 
-NO es un replicador del SPY "un poco más listo". Es un **scout de alta convicción**: descubre
-dinámicamente 20-30 candidatos al día (de un universo de ~150 small/mid-caps + crypto rank 30-150),
-los filtra cuantitativamente, los pasa por 3 agentes LLM especializados (técnico / fundamental
-growth / catalizadores), Claude Opus 4.8 propone el top, un **crítico adversarial de otra familia**
-(GPT) hace el pre-mortem de cada pick (keep/trim/veto), y una capa de riesgo **determinista**
+NO es un replicador del SPY "un poco más listo". Es un **scout de alta convicción (solo acciones)**: descubre
+dinámicamente 20-30 candidatos al día/semana (de un universo de ~150+ small/mid-caps),
+los filtra cuantitativamente, los pasa por un **embudo en 2 etapas 100% OpenAI** (técnico + sentimiento en `gpt-6-luna` → solo el top-10 pasa al agente fundamental en `gpt-6.2-sol`), `gpt-6.2-sol` propone el top sobre un payload podado, un pre-gate determinista veta inválidos/negativos duros antes de que el **crítico adversarial** (`gpt-6.1-terra`) haga el pre-mortem (keep/trim/veto), y la capa de riesgo **determinista**
 fija stops por ATR y position sizing por riesgo fijo (el LLM solo puede reducir, nunca ampliar).
 
 **Filosofía**: prefiere 30% de probabilidad de +100% sobre 80% de probabilidad de +5%. Acepta
@@ -22,79 +20,75 @@ hit-rate del 40-50% si los winners pagan 2-4x los losers.
 ## Arquitectura
 
 ```
-APScheduler (cron diario 07:00 Europe/Madrid)
+APScheduler (cron semanal lunes 09:00 Europe/Madrid, configurable)
         │
         ▼
 collect_data_node
    ├── SCREENER (Python, sin LLM) ─────┐
-   │   ├─ stock_screener: filtra ~150 → 20-30 finalistas
-   │   │   • market cap $100M-$5B
-   │   │   • volumen anómalo, momentum, near 52w high
-   │   │   • RSI < 85, no caídas extremas
-   │   ├─ crypto_screener: CoinGecko rank 30-150 + momentum
+   │   ├─ stock_screener: filtra universo → ~25 finalistas (solo stocks)
+   │   │   • market cap $100M-$5B, volumen >= 500k, precio >= $2
+   │   │   • multi-carril: momentum, capitulacion, residual-mom, squeeze, insiders, SUE
    │   └─ catalyst_screener: earnings ±7d + keywords (FDA/M&A/upgrade)
    │
-   └── FETCH (yfinance + CoinGecko) datos completos solo de los finalistas
+   └── FETCH (yfinance + SEC EDGAR + FINRA) datos completos solo de los finalistas
                                                                        │
-        ▼  conditional_edges + Send API  (fan-out paralelo)
-        ├──▶ analyze_stock   ── TechnicalAgent  (gpt-4o-mini) — premia momentum temprano, squeezes, volumen anómalo
-        │                    └─ FundamentalAgent (Sonnet 4.6) — growth>profit (acepta PE negativo si rev_growth >30%)
-        │                    └─ SentimentAgent (gpt-4o-mini) — detecta catalizadores específicos (FDA, earnings, M&A)
-        ├──▶ analyze_crypto  ── TechnicalAgent (crypto) — fuerza relativa vs BTC + funding/OI de perps
-        │                    └─ Fundamental tokenomics (Python, sin LLM) — TVL momentum + dilución
-        │                    └─ SentimentAgent (crypto) — narrativa/catalizadores on-chain
+        ▼  Etapa 1: fan-out paralelo (Send API)
+        ├──▶ analyze_stock_fast ── TechnicalAgent (gpt-6-luna, reasoning=none)
+        │                       └─ SentimentAgent (gpt-6-luna, reasoning=none)
         │                                                    │  fan-in
         ▼                                                    ▼
-synthesis_node — Claude Opus 4.8 (thinking adaptativo)
-   ├─ Filosofía: ASIMETRÍA, no preservación de capital
-   ├─ Exige asymmetry_ratio >= 2.5 para entrar en top
-   └─ Diversifica sectorialmente (max 40% por sector)
+select_fundamental (Python, $0 — embudo 2 etapas)
+   └─ Excluye negativos duros confirmados y pre_score < 4.5; selecciona top-10
+        │
+        ▼  Etapa 2: fan-out paralelo solo sobre top-10
+        └──▶ analyze_fundamental ── FundamentalAgent (gpt-6.2-sol, reasoning=low)
+                                                             │  fan-in
+        ▼                                                    ▼
+merge_analyses ──▶ persiste AssetAnalysis (1 vez/ticker) + alertas
         │
         ▼
-critique_node — critic-agent (GPT, OTRA familia: descorrelaciona errores)
-   ├─ Pre-mortem por pick: escenario más probable de pérdida en 30d
-   ├─ Contraste tesis vs datos deterministas (inconsistencias)
-   └─ Veredicto keep|trim|veto — SOLO puede degradar, nunca añadir/subir
+synthesis_node — gpt-6.2-sol (reasoning=medium)
+   ├─ Poda determinista previa: fuera _error, composite < 5 y negativos duros (cap 15)
+   └─ Schema compacto: no repite scores ni campos recalculados por risk_mgmt
+        │
+        ▼
+critique_node — pre-gate determinista + critic-agent (gpt-6.1-terra, reasoning=low)
+   ├─ Hidrata scores + enforce_pick_integrity + hard_negative_veto ANTES del LLM
+   └─ Pre-mortem solo sobre los picks que sobreviven (keep|trim|veto)
         │
         ▼
 risk_mgmt_node — capa DETERMINISTA (sin LLM)
-   ├─ Gate de integridad (tickers alucinados/_error/composite<5 → fuera)
-   ├─ Veto por negativos duros confirmados (dilución/SEC/hack... con titular citado)
+   ├─ Aplica veredictos del critico (solo degrada)
    ├─ Stop = -3×ATR% (clampeado a [-25,-15]) — la volatilidad manda, no la narrativa
    ├─ Size = riesgo_fijo(0.25% capital)/|stop| — LLM/confianza solo reducen
    └─ Caps sectorial (40%) y bruto
         │
         ▼
-generate_report_node ──▶ outputs/reports/YYYY-MM-DD_analysis.md (+ _synthesis.json)
+generate_report_node ──▶ outputs/reports/YYYY-MM-DD_analysis.md (+ .html + _synthesis.json + coste LLM)
         │
         ▼
-SQLite (agents.db)  ──▶  asset_analyses, top_picks, alerts, backtest_results, agent_weights
+SQLite (agents.db)  ──▶  agent_runs (con tokens/coste USD), asset_analyses, top_picks, alerts, backtest_results, shadow_results, critic_verdicts, agent_weights
 
 DOMINGO 09:00 ──▶ backtester multi-horizonte (7/14/30/60/90d) ──▶ auto-reweight de pesos
 ```
 
-Modelos asignados (configurables en `config/litellm_config.yaml`):
+Modelos asignados (100% OpenAI, configurables en `config/litellm_config.yaml`):
 
-| Rol | Alias | Modelo (julio 2026) | Por qué |
-|-----|-------|--------------------|---------|
-| Technical | `fast-agent` | `gpt-4o-mini` | Barato y suficiente para interpretar indicadores ya calculados |
-| Sentiment | `fast-agent` | `gpt-4o-mini` | Clasificación rápida de noticias y catalizadores |
-| Fundamental | `mid-agent` | `claude-sonnet-4-6` | Razonamiento sobre ratios financieros (system prompt cacheado) |
-| Synthesis | `synthesis-agent` | `claude-opus-4-8` + thinking adaptativo | Decisión final; system prompt cacheado |
-| Critic | `critic-agent` | `gpt-5.5` | Pre-mortem adversarial de OTRA familia (descorrelación de errores) |
-| Fallback rápido | `fast-agent-fallback` | `gpt-4o` | Respaldo si `fast-agent` cae (router) |
-| Fallback medio | `mid-agent-fallback` | `gpt-4o` | Respaldo si `mid-agent` cae (router) |
-| Fallback crítico | `critic-agent-fallback` | `gpt-4o` | Respaldo del crítico; si también cae, el run sigue sin crítica |
+| Rol | Alias | Modelo (nov 2026) | `reasoning_effort` | Por qué |
+|-----|-------|-------------------|--------------------|---------|
+| Technical | `fast-agent` | `openai/gpt-6-luna` | `none` | Ultra-barato ($0.10/$0.50) para interpretar indicadores ya calculados |
+| Sentiment | `fast-agent` | `openai/gpt-6-luna` | `none` | Clasificación rápida de noticias y catalizadores |
+| Fundamental | `mid-agent` | `openai/gpt-6.2-sol` | `low` | Razonamiento sobre ratios financieros (solo top-10 del embudo) |
+| Synthesis | `synthesis-agent` | `openai/gpt-6.2-sol` | `medium` | Decisión final sobre payload podado (<=15 acciones) |
+| Critic | `critic-agent` | `openai/gpt-6.1-terra` | `low` | Pre-mortem adversarial ($1/$5) solo sobre picks post-veto |
+| Fallbacks | `*-fallback` | `gpt-5.4-nano` / `gpt-6.1-terra` / `gpt-6.1-sol` / `gpt-5.4-mini` | acotado | Respaldo económico 100% OpenAI vía router LiteLLM |
 
-> **Ya no se usa Google/Gemini**: técnico y sentiment migraron a `gpt-4o-mini`.
-> Solo necesitas `ANTHROPIC_API_KEY` + `OPENAI_API_KEY`.
-
-> El **fundamental de crypto NO usa LLM**: es un scorer determinista en Python
-> (`analysis/crypto_fundamentals.py`) sobre tokenomics (TVL momentum + ratio de
-> supply circulante como proxy de dilución). Misma filosofía que los indicadores.
+> **Stack 100% OpenAI y solo stocks**: únicamente necesitas `OPENAI_API_KEY` para LLMs.
+> No se usan claves de Anthropic ni Google, y el soporte de criptomonedas fue eliminado
+> (las bases de datos SQLite existentes con filas históricas `crypto` siguen siendo compatibles).
 
 **Regla de oro:** los collectors y los indicadores se calculan en Python puro.
-Los LLMs nunca recalculan números, sólo los interpretan.
+Los LLMs nunca recalculan números, sólo los interpretan. Cada run registra tokens y coste USD en `agent_runs`.
 
 ### Fuente de datos del screening: yfinance (default) o Polygon
 
@@ -136,11 +130,10 @@ pip install -r requirements.txt
 notepad .env
 ```
 
-Necesitas (todas tienen tier gratuito):
+Necesitas:
 
-- `ANTHROPIC_API_KEY`  → https://console.anthropic.com/  (fundamental + síntesis)
-- `OPENAI_API_KEY`     → https://platform.openai.com/api-keys  (técnico, sentiment, crítico, fallbacks)
-- `NEWS_API_KEY`       → https://newsapi.org/register
+- `OPENAI_API_KEY`     → https://platform.openai.com/api-keys  (todos los agentes LLM y fallbacks)
+- `NEWS_API_KEY`       → https://newsapi.org/register (recomendada)
 - `E2B_API_KEY`        → https://e2b.dev (sólo para `optimize`)
 - `ALPHA_VANTAGE_KEY`  → https://www.alphavantage.co/support/#api-key (opcional: oraculo de desempate para confirmar delistings en el backtester; sin ella, los delistings dudosos se reintentan en vez de grabarse como -100%)
 
