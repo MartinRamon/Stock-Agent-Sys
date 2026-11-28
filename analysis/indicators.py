@@ -311,10 +311,42 @@ def calculate_indicators(
         adx_14 = _safe_round(last.get("ADX_14"), 2) or 0.0
 
         volume_vs_avg = None
-        if "Volume" in df.columns:
+        avg_dollar_volume_20d = None
+        obv_trend_20d = "unknown"
+        obv_price_divergence = "none"
+        pct_from_vwap = None
+        if "Volume" in df.columns and df["Volume"].sum() > 0:
             vol_ma20 = df["Volume"].rolling(20).mean().iloc[-1]
             if pd.notna(vol_ma20) and vol_ma20 > 0:
                 volume_vs_avg = _safe_round(last["Volume"] / vol_ma20, 2)
+            dv20 = (df["Close"] * df["Volume"]).tail(20).mean()
+            avg_dollar_volume_20d = _safe_round(dv20, 0)
+
+            obv_col = _find_col(df, "OBV")
+            if obv_col is not None and len(df) >= 21:
+                obv_recent = df[obv_col].tail(21).dropna()
+                if len(obv_recent) >= 15:
+                    obv_delta = float(obv_recent.iloc[-1] - obv_recent.iloc[0])
+                    obv_scale = float(obv_recent.abs().mean()) or 1.0
+                    obv_rel = obv_delta / obv_scale
+                    if obv_rel > 0.03:
+                        obv_trend_20d = "accumulating"
+                    elif obv_rel < -0.03:
+                        obv_trend_20d = "distributing"
+                    else:
+                        obv_trend_20d = "neutral"
+                    ret_1mo = returns.get("1mo")
+                    if ret_1mo is not None:
+                        if ret_1mo <= 0 and obv_trend_20d == "accumulating":
+                            obv_price_divergence = "bullish_divergence"
+                        elif ret_1mo >= 5 and obv_trend_20d == "distributing":
+                            obv_price_divergence = "bearish_divergence"
+
+            vwap_col = _find_col(df, "VWAP")
+            if vwap_col is not None:
+                vwap_val = last.get(vwap_col)
+                if vwap_val and pd.notna(vwap_val) and float(vwap_val) > 0:
+                    pct_from_vwap = _safe_round((price / float(vwap_val) - 1) * 100, 2)
 
         # === SMALL-CAP SCOUT extras ===
         squeeze = _bollinger_squeeze(df)
@@ -379,9 +411,13 @@ def calculate_indicators(
             "bb_pct":      bb_pct,
             "atr_14":      _safe_round(last.get("ATRr_14"), 4),
 
-            # Volumen
-            "volume_vs_avg":     volume_vs_avg,
-            "volume_z_score":    vol_z,
+            # Volumen y flujo institucional (OBV / VWAP / liquidez USD)
+            "volume_vs_avg":         volume_vs_avg,
+            "volume_z_score":        vol_z,
+            "avg_dollar_volume_20d": avg_dollar_volume_20d,
+            "obv_trend_20d":         obv_trend_20d,
+            "obv_price_divergence":  obv_price_divergence,
+            "pct_from_vwap":         pct_from_vwap,
 
             # Riesgo / rendimiento (ventana ~3 meses = ultimas 63 sesiones)
             "sharpe_3m":         _sharpe_3m(df["Close"].tail(63)),
@@ -401,3 +437,108 @@ def calculate_indicators(
     except Exception as exc:
         logger.error("Indicator calculation error: %s", exc, exc_info=True)
         return None
+
+
+def compute_market_regime(
+    bench_df: Optional[pd.DataFrame],
+    vix_df: Optional[pd.DataFrame] = None,
+    benchmark_name: str = "IWM",
+) -> dict:
+    """
+    Calcula el regimen cuantitativo de mercado (risk_on | mixed | risk_off) a
+    partir de las velas del benchmark small-cap (IWM) y opcionalmente ^VIX.
+    Evita que SynthesisAgent adivine el regimen solo con 10 titulares RSS.
+    """
+    if bench_df is None or len(bench_df) < 30:
+        return {
+            "benchmark": benchmark_name,
+            "quantitative_regime": "mixed",
+            "summary": f"Sin suficientes datos de {benchmark_name} para calcular regimen.",
+        }
+
+    df = bench_df.copy()
+    df.columns = [c.title() if isinstance(c, str) else c for c in df.columns]
+    close = df["Close"].dropna()
+    if len(close) < 30:
+        return {
+            "benchmark": benchmark_name,
+            "quantitative_regime": "mixed",
+            "summary": f"Sin suficientes cierres de {benchmark_name}.",
+        }
+
+    price = float(close.iloc[-1])
+    ema50 = float(close.ewm(span=50, adjust=False).mean().iloc[-1])
+    ema200 = float(close.ewm(span=200, adjust=False).mean().iloc[-1]) if len(close) >= 120 else None
+    above_ema50 = price > ema50
+    above_ema200 = (price > ema200) if ema200 is not None else None
+
+    ret_1mo = _safe_round((price / float(close.iloc[-21]) - 1) * 100, 2) if len(close) >= 21 else None
+    ret_3mo = _safe_round((price / float(close.iloc[-63]) - 1) * 100, 2) if len(close) >= 63 else None
+    high_52w = float(df["High"].tail(252).max()) if "High" in df.columns else float(close.tail(252).max())
+    dd_52w = _safe_round((price / high_52w - 1) * 100, 2) if high_52w > 0 else None
+
+    atr_pct = None
+    try:
+        df.ta.atr(length=14, append=True)
+        atr_val = _safe_round(df["ATRr_14"].iloc[-1], 4)
+        if atr_val and price > 0:
+            atr_pct = _safe_round(atr_val / price * 100, 2)
+    except Exception:
+        pass
+
+    vix_level = None
+    vix_chg_5d = None
+    if vix_df is not None and not vix_df.empty:
+        vdf = vix_df.copy()
+        vdf.columns = [c.title() if isinstance(c, str) else c for c in vdf.columns]
+        if "Close" in vdf.columns:
+            vc = vdf["Close"].dropna()
+            if len(vc) >= 1:
+                vix_level = _safe_round(float(vc.iloc[-1]), 2)
+            if len(vc) >= 6 and float(vc.iloc[-6]) > 0:
+                vix_chg_5d = _safe_round((float(vc.iloc[-1]) / float(vc.iloc[-6]) - 1) * 100, 1)
+
+    if (
+        (above_ema200 is False and (ret_1mo is not None and ret_1mo < -3.0))
+        or (vix_level is not None and vix_level >= 28.0)
+        or (dd_52w is not None and dd_52w <= -15.0 and not above_ema50)
+    ):
+        regime = "risk_off"
+    elif (
+        above_ema50
+        and (above_ema200 is not False)
+        and (vix_level is None or vix_level < 22.0)
+    ):
+        regime = "risk_on"
+    else:
+        regime = "mixed"
+
+    parts = [
+        f"{benchmark_name}=${price:.2f}",
+        f"vs EMA50={'sobre' if above_ema50 else 'bajo'}",
+    ]
+    if above_ema200 is not None:
+        parts.append(f"vs EMA200={'sobre' if above_ema200 else 'bajo'}")
+    if ret_1mo is not None:
+        parts.append(f"1mo={ret_1mo:+.1f}%")
+    if ret_3mo is not None:
+        parts.append(f"3mo={ret_3mo:+.1f}%")
+    if dd_52w is not None:
+        parts.append(f"dd52w={dd_52w:+.1f}%")
+    if vix_level is not None:
+        parts.append(f"VIX={vix_level:.1f}")
+
+    return {
+        "benchmark": benchmark_name,
+        "price": _safe_round(price, 2),
+        "above_ema50": above_ema50,
+        "above_ema200": above_ema200,
+        "return_1mo_pct": ret_1mo,
+        "return_3mo_pct": ret_3mo,
+        "drawdown_52w_pct": dd_52w,
+        "atr_pct": atr_pct,
+        "vix_level": vix_level,
+        "vix_change_5d_pct": vix_chg_5d,
+        "quantitative_regime": regime,
+        "summary": f"Regimen cuantitativo={regime.upper()} ({', '.join(parts)})",
+    }

@@ -128,6 +128,9 @@ class StockCandidate:
     why_passed: list[str]            # razones por las que el screener lo selecciono
     momentum_score: float            # 0-100, ordenacion final
     residual_momentum: Optional[float] = None  # retorno idiosincratico acumulado (%)
+    avg_dollar_volume: Optional[float] = None  # liquidez real diaria en USD
+    from_signal_lane: bool = False             # rescatado por carril ortogonal (squeeze/insider/SUE/residual)
+    signal_payload: dict = field(default_factory=dict)  # datos ya descargados (FINRA/Form4/SUE)
 
 
 def _compute_screen_data(hist, market_cap: Optional[float], bench_close=None) -> Optional[dict]:
@@ -145,6 +148,7 @@ def _compute_screen_data(hist, market_cap: Optional[float], bench_close=None) ->
 
         price = float(hist["Close"].iloc[-1])
         avg_vol_20 = float(hist["Volume"].tail(20).mean())
+        avg_dollar_vol_20 = float((hist["Close"].tail(20) * hist["Volume"].tail(20)).mean())
         last_vol = float(hist["Volume"].iloc[-1])
         return_1mo = (price / float(hist["Close"].iloc[-22]) - 1) * 100 if len(hist) >= 22 else None
         # 3 meses ~ 63 dias bursatiles. Usamos -63 si hay datos suficientes.
@@ -177,6 +181,7 @@ def _compute_screen_data(hist, market_cap: Optional[float], bench_close=None) ->
         return {
             "price": price,
             "avg_volume": avg_vol_20,
+            "avg_dollar_volume": avg_dollar_vol_20,
             "volume_today": last_vol,
             "return_1mo": return_1mo,
             "return_3mo": return_3mo,
@@ -380,12 +385,21 @@ def _residual_qualifies(data: dict, lane_cfg: dict) -> Optional[str]:
 
 
 def _is_squeeze_setup(si: Optional[dict], lane_cfg: dict) -> Optional[str]:
-    """Carril squeeze: days-to-cover alto Y short interest SUBIENDO."""
+    """
+    Carril squeeze: days-to-cover alto Y short interest SUBIENDO.
+    Descarta artefactos de FINRA donde averageDailyVolumeQuantity == 0
+    (FINRA devuelve daysToCoverQuantity = 999.99 para acciones iliquidas/halted).
+    """
     if not si:
         return None
     dtc = si.get("short_ratio")
     chg = si.get("change_pct")
+    adv = si.get("avg_daily_volume")
     if dtc is None or chg is None:
+        return None
+    if adv is not None and float(adv) <= 0:
+        return None
+    if float(dtc) >= 100.0:
         return None
     if dtc >= lane_cfg.get("min_days_to_cover", 5.0) and chg >= lane_cfg.get("min_si_change_pct", 5.0):
         return f"squeeze dtc={dtc:.1f}d SI+{chg:.0f}%"
@@ -440,22 +454,36 @@ def _run_signal_lanes(
     pool: list[str],
     lanes_cfg: dict,
     max_workers: int = 12,
-) -> dict[str, list[str]]:
+    *,
+    return_payloads: bool = False,
+):
     """
     Ejecuta los carriles de senal (squeeze/insider/SUE) sobre el pool de
-    'near-miss' (paso filtros duros pero no momentum/residual). Cada carril
-    degrada con elegancia: si la red o la identidad SEC fallan, no aporta
-    nombres. Devuelve {ticker: [reasons]} con los nombres rescatados.
+    'near-miss' (paso filtros duros pero no momentum/residual).
+    Rota el orden del pool con semilla de la fecha del dia para que los tickers
+    dinamicos de EDGAR reciban la misma cobertura que los primeros del universo
+    estatico. Si `return_payloads=True`, devuelve `(rescued_reasons, payloads)`
+    para reutilizar FINRA/Form4/SUE sin volver a descargarlos.
     """
-    rescued: dict[str, list[str]] = {}
-    if not pool:
-        return rescued
+    import random
+    from datetime import date
 
-    def _add(ticker: str, reason: Optional[str]) -> None:
+    rescued: dict[str, list[str]] = {}
+    payloads: dict[str, dict] = {}
+    if not pool:
+        return (rescued, payloads) if return_payloads else rescued
+
+    # Rotacion determinista diaria: evita escanear siempre los mismos 40 estaticos.
+    rotated = list(pool)
+    random.Random(f"lanes-{date.today().isoformat()}").shuffle(rotated)
+
+    def _add(ticker: str, reason: Optional[str], key: str, raw_payload) -> None:
         if reason:
             rescued.setdefault(ticker, []).append(reason)
+            if raw_payload is not None:
+                payloads.setdefault(ticker, {})[key] = raw_payload
 
-    def _scan(subset, fetch, predicate, cfg) -> None:
+    def _scan(subset, fetch, predicate, cfg, payload_key: str) -> None:
         with ThreadPoolExecutor(max_workers=max_workers) as pool_ex:
             futs = {pool_ex.submit(fetch, t): t for t in subset}
             for fut in as_completed(futs):
@@ -464,12 +492,15 @@ def _run_signal_lanes(
                     payload = fut.result()
                 except Exception:
                     payload = None
-                _add(t, predicate(payload, cfg))
+                _add(t, predicate(payload, cfg), payload_key, payload)
 
     sq = lanes_cfg.get("squeeze", {}) or {}
     if sq.get("enabled"):
         from collectors.finra_collector import fetch_short_interest
-        _scan(pool[: int(sq.get("max_tickers", 120))], fetch_short_interest, _is_squeeze_setup, sq)
+        _scan(
+            rotated[: int(sq.get("max_tickers", 120))],
+            fetch_short_interest, _is_squeeze_setup, sq, "short_interest",
+        )
 
     ins_cfg = lanes_cfg.get("insider_cluster", {}) or {}
     if ins_cfg.get("enabled"):
@@ -477,28 +508,35 @@ def _run_signal_lanes(
         if sec_available():
             look = int(ins_cfg.get("lookback_days", 90))
             _scan(
-                pool[: int(ins_cfg.get("max_tickers", 40))],
+                rotated[: int(ins_cfg.get("max_tickers", 40))],
                 lambda t: fetch_sec_insider(t, look),
-                _is_cluster_buy, ins_cfg,
+                _is_cluster_buy, ins_cfg, "insider_transactions",
             )
 
     sue_cfg = lanes_cfg.get("sue", {}) or {}
     if sue_cfg.get("enabled"):
         from collectors.sec_collector import fetch_sec_quarterly_sue, sec_available
         if sec_available():
-            _scan(pool[: int(sue_cfg.get("max_tickers", 80))], fetch_sec_quarterly_sue, _sue_qualifies, sue_cfg)
+            _scan(
+                rotated[: int(sue_cfg.get("max_tickers", 80))],
+                fetch_sec_quarterly_sue, _sue_qualifies, sue_cfg, "sue_score",
+            )
 
-    return rescued
+    return (rescued, payloads) if return_payloads else rescued
 
 
 def screen_stocks(
     universe: list[str],
     cfg: dict,
     max_workers: int = 12,
+    *,
+    enrich_meta: bool = True,
 ) -> list[StockCandidate]:
     """
     Aplica los filtros del watchlist.yaml -> stock_screener al universo.
     Devuelve los candidatos ordenados por momentum_score descendente.
+    `enrich_meta=False` evita la llamada duplicada a `yf.Ticker().info` cuando
+    el pipeline va a ejecutar `fetch_stock_data` acto seguido.
     """
     if not universe:
         return []
@@ -506,6 +544,7 @@ def screen_stocks(
     min_mc = cfg.get("min_market_cap", 0)
     max_mc = cfg.get("max_market_cap", float("inf"))
     min_vol = cfg.get("min_avg_volume", 0)
+    min_dollar_vol = cfg.get("min_avg_dollar_volume", 0)
     min_price = cfg.get("min_price", 0)
     any_of = cfg.get("any_of", [])
     exclude = cfg.get("exclude", [])
@@ -568,14 +607,13 @@ def screen_stocks(
         # Filtros duros comunes a TODOS los carriles (liquidez/tamano/precio).
         mc = data.get("market_cap") or 0
         if mc <= 0:
-            # Sin market_cap (ETFs, mid-caps euros con info incompleta...).
-            # Por defecto los descartamos para no contaminar el universo de
-            # small-cap scout con ETFs (URA, etc.) ni datos rotos.
             if require_market_cap:
                 return False
         elif mc < min_mc or mc > max_mc:
             return False
         if data["avg_volume"] < min_vol:
+            return False
+        if min_dollar_vol and (data.get("avg_dollar_volume") or 0) < min_dollar_vol:
             return False
         if data["price"] < min_price:
             return False
@@ -623,8 +661,10 @@ def screen_stocks(
             near_miss.append(ticker)
 
     # --- Fase 2: carriles de SENAL (squeeze/insider/SUE) sobre near-miss ---
-    # Rescatan nombres ortogonales al momentum. Degradan con elegancia.
-    rescued = _run_signal_lanes(near_miss, lanes_cfg, max_workers=max_workers)
+    # Rescatan nombres ortogonales al momentum y conservan el payload ya descargado.
+    rescued, lane_payloads = _run_signal_lanes(
+        near_miss, lanes_cfg, max_workers=max_workers, return_payloads=True,
+    )
     for ticker, extra in rescued.items():
         reasons_map.setdefault(ticker, []).extend(extra)
 
@@ -633,6 +673,10 @@ def screen_stocks(
     for ticker, reasons in reasons_map.items():
         data = eligible[ticker]
         score = min(_momentum_score(data, reasons) + _signal_lane_bonus(reasons), 100.0)
+        is_signal_lane = ticker in rescued or any(
+            r.startswith(("insider_cluster", "squeeze", "SUE", "residual_mom"))
+            for r in reasons
+        )
         candidates.append(StockCandidate(
             ticker=ticker,
             name=data["name"],
@@ -650,24 +694,26 @@ def screen_stocks(
             why_passed=reasons,
             momentum_score=round(score, 1),
             residual_momentum=data.get("residual_momentum"),
+            avg_dollar_volume=data.get("avg_dollar_volume"),
+            from_signal_lane=is_signal_lane,
+            signal_payload=lane_payloads.get(ticker, {}),
         ))
 
     # Ordenar por momentum_score y limitar
     candidates.sort(key=lambda c: c.momentum_score, reverse=True)
     final = candidates[:max_candidates]
 
-    # Fase 2: enriquecer name/sector SOLO de los finalistas con t.info.
-    # El screening (filtros + momentum_score) no usa name/sector, asi que la
-    # llamada lenta se hace para ~max_candidates tickers en vez de ~150.
-    def _enrich_meta(c: StockCandidate) -> None:
-        try:
-            info = yf.Ticker(c.ticker).info or {}
-            c.name = info.get("longName") or info.get("shortName") or c.ticker
-            c.sector = info.get("sector") or "Unknown"
-        except Exception:
-            pass
+    # Enriquecimiento de name/sector SOLO cuando se solicita (ej. CLI `screen`);
+    # el pipeline lo omite porque `fetch_stock_data` descarga `info` acto seguido.
+    if enrich_meta and final:
+        def _enrich_meta(c: StockCandidate) -> None:
+            try:
+                info = yf.Ticker(c.ticker).info or {}
+                c.name = info.get("longName") or info.get("shortName") or c.ticker
+                c.sector = info.get("sector") or "Unknown"
+            except Exception:
+                pass
 
-    if final:
         with ThreadPoolExecutor(max_workers=min(max_workers, len(final))) as pool:
             list(pool.map(_enrich_meta, final))
 
