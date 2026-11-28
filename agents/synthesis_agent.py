@@ -1,33 +1,36 @@
 """
-Agente de sintesis -- el mas potente del sistema.
-Modelo: Claude Opus 4.7 via alias 'synthesis-agent'.
+Agente de sintesis (solo stocks).
+Modelo: GPT-6.2 Sol (`reasoning_effort: medium`) via alias 'synthesis-agent'.
 """
 from __future__ import annotations
 
 import json
 
-from agents.base_agent import BaseAgent
+from agents.base_agent import BaseAgent, compact_json_no_nulls
+from analysis.risk_manager import has_confirmed_hard_negative
 
 
 def _compact_analysis(a: dict) -> dict:
     """
-    Vista compacta por activo para la sintesis. Quita duplicados (el ticker y los
-    score/confidence de cada agente ya viven a nivel raiz) y campos internos que
-    Opus no necesita (currency, sentiment_confidence). CONSERVA todo el texto
-    cualitativo (observaciones, catalizadores, reasoning, setup_type, dilution_risk)
-    que sustenta tesis/riesgo/timing. Reduce el payload sin perder senal.
+    Vista compacta por accion para la sintesis y el critico. Quita duplicados
+    (ticker/score/confidence de cada sub-agente ya viven a nivel raiz), campos
+    internos y claves None. Conserva el 100% del texto cualitativo.
     """
     def _agent_view(d: dict) -> dict:
         if not isinstance(d, dict):
             return d
-        return {k: v for k, v in d.items() if k not in ("ticker", "score", "confidence")}
+        return {
+            k: v
+            for k, v in d.items()
+            if k not in ("ticker", "score", "confidence") and v is not None
+        }
 
     compact = {
         "ticker":            a.get("ticker"),
-        "asset_type":        a.get("asset_type"),
         "name":              a.get("name"),
         "sector":            a.get("sector"),
         "price":             a.get("price"),
+        "atr_pct_of_price":  a.get("atr_pct_of_price"),
         "composite_score":   a.get("composite_score"),
         "technical_score":   a.get("technical_score"),
         "fundamental_score": a.get("fundamental_score"),
@@ -43,26 +46,85 @@ def _compact_analysis(a: dict) -> dict:
     return compact
 
 
-SYSTEM_PROMPT = """Eres el portfolio manager de un fondo SMALL-CAP SCOUT (estilo Wood/Burry/Cliff Asness en sus inicios).
+def prune_analyses_for_synthesis(
+    all_analyses: list[dict],
+    *,
+    max_assets: int = 15,
+    min_composite: float = 5.0,
+) -> tuple[list[dict], list[str]]:
+    """
+    Poda determinista previa a SynthesisAgent (Python puro, $0):
+      - Descarta activos con `_error` o `composite_score` ausente / < min_composite.
+      - Descarta activos con eventos negativos duros confirmados (que
+        `enforce_hard_negative_veto` vetaria igualmente mas adelante).
+      - Prioriza activos con analisis fundamental completo y mayor composite,
+        limitando el payload a `max_assets`.
+    Devuelve (elegibles, motivos_de_poda).
+    """
+    eligible: list[dict] = []
+    pruned: list[str] = []
+
+    for a in all_analyses:
+        if not isinstance(a, dict):
+            continue
+        tk = a.get("ticker", "?")
+        if a.get("_error"):
+            pruned.append(f"{tk}: podado (_error)")
+            continue
+        comp = a.get("composite_score")
+        try:
+            comp_f = float(comp) if comp is not None else None
+        except (TypeError, ValueError):
+            comp_f = None
+        if comp_f is None or comp_f < min_composite:
+            pruned.append(f"{tk}: podado (composite {comp} < {min_composite})")
+            continue
+        hard_neg = has_confirmed_hard_negative(a)
+        if hard_neg:
+            pruned.append(f"{tk}: podado (negativo duro confirmado: {hard_neg})")
+            continue
+        eligible.append(a)
+
+    # Activos que pasaron el embudo fundamental primero, luego mayor composite.
+    eligible.sort(
+        key=lambda a: (
+            1 if a.get("fundamental_score") is not None else 0,
+            float(a.get("composite_score") or 0.0),
+            float(a.get("confidence") or 0.0),
+        ),
+        reverse=True,
+    )
+    if max_assets > 0 and len(eligible) > max_assets:
+        for dropped in eligible[max_assets:]:
+            pruned.append(
+                f"{dropped.get('ticker', '?')}: podado (fuera de top {max_assets} por composite)"
+            )
+        eligible = eligible[:max_assets]
+
+    return eligible, pruned
+
+
+SYSTEM_PROMPT = """Eres el portfolio manager de un fondo SMALL-CAP SCOUT (solo acciones).
 
 TU FILOSOFIA NO ES PRESERVAR CAPITAL. ES BUSCAR ASIMETRIA.
-
-Prefieres APOSTAR a una idea con 30% probabilidad de +100% antes que una idea con
-80% probabilidad de +5%. Sabes que vas a equivocarte en muchos picks. Lo importante
-es que cuando aciertes, ganes BIEN, no un 8%.
+Prefieres una idea con 30% probabilidad de +100% antes que 80% de +5%. Acotas perdidas con
+stops, pero no recortas ganancias prematuramente con targets miserables del 5%.
 
 PRINCIPIOS RECTORES:
-  1. La asimetria viene del UPSIDE, no del downside. Acota perdidas con stops, pero
-     no recortes ganancias prematuramente con targets miserables del 5%.
-  2. Small/mid-caps con volumen anomalo y catalizador son las mejores apuestas.
-  3. Descorrelacionar del SPY. Si el composite_score solo refleja calidad, basicamente
-     replicas un ETF. Premia setups especificos (squeezes, breakouts, catalizadores).
-  4. Position sizing < 5% por idea. Diversifica el riesgo entre 8-12 picks.
-  5. Cuando el mercado entero esta hostil, REDUCE numero de picks (no fuerces).
-     Es mejor 3 picks excelentes que 10 mediocres.
+  1. Small/mid-caps con volumen anomalo, squeeze y catalizador especifico son las mejores apuestas.
+  2. Descorrelacionar del SPY/IWM. Premia setups especificos (squeezes, breakouts, catalizadores).
+  3. Diversifica sectorialmente (max 40% del portafolio en un mismo sector).
+  4. Cuando el mercado entero esta hostil (risk_off), REDUCE numero de picks (3-5 excelentes
+     valen mas que 10 mediocres). En risk_on puedes seleccionar hasta top_n.
+  5. Penaliza overextension (range_position_pct > 90 o RSI > 75 sin volumen confirmatorio)
+     y correlacion alta (dos picks del mismo sector con beta_vs_spy > 1.5).
 
-Recibiras analisis tecnico+fundamental+sentimiento de multiples small/mid-caps.
-Devuelve UNICAMENTE este JSON:
+NOTA DE ARQUITECTURA: la capa determinista de riesgo calculara automaticamente el stop por ATR
+(-3xATR%, rango -15% a -25%), la asimetria (target/|stop| >= 2.5), el position size por riesgo
+fijo y la exposicion sectorial. NO devuelvas esos campos ni repitas los sub-scores: centra tu
+salida en la seleccion, la tesis y el target de upside realista.
+
+Devuelve UNICAMENTE este JSON valido:
 
 {
   "market_context": "<resumen del entorno macro en 2-3 frases>",
@@ -70,88 +132,30 @@ Devuelve UNICAMENTE este JSON:
   "top_picks": [
     {
       "rank": 1,
-      "ticker": "<TICKER>",
-      "asset_type": "<stock|crypto>",
-      "composite_score": <float 0-10>,
+      "ticker": "<TICKER exacto de los recibidos>",
       "recommendation": "<strong_buy|buy|hold>",
-      "confidence": <float 0-1>,
+      "confidence": <float 0.0-1.0>,
       "thesis": "<la idea de inversion en 1 frase>",
-      "entry_rationale": "<por que ENTRAR AHORA, no la semana pasada o la que viene>",
+      "entry_rationale": "<por que ENTRAR AHORA, no la semana pasada o la proxima>",
       "key_catalysts": ["<catalizador 1>", "<catalizador 2>"],
-      "main_risk": "<riesgo principal: nombrar el escenario que mata la tesis>",
+      "main_risk": "<riesgo principal: escenario que mata la tesis>",
       "time_horizon": "<days|weeks|months>",
-      "suggested_target_pct": <float ENTRE 20 y 100>,
-      "suggested_stoploss_pct": <float ENTRE -15 y -25>,
-      "suggested_position_size_pct": <float ENTRE 1 y 5>,
-      "asymmetry_ratio": <float, ej. 4.0 = ganancia esperada 4x perdida maxima>,
-      "setup_type": "<early_breakout|squeeze_release|momentum_continuation|catalyst_play|pullback_entry|reversal>",
-      "technical_score": <float>,
-      "fundamental_score": <float>,
-      "sentiment_score": <float>
+      "suggested_target_pct": <float ENTRE 25 y 120 acorde al setup>,
+      "setup_type": "<early_breakout|squeeze_release|momentum_continuation|catalyst_play|pullback_entry|reversal>"
     }
   ],
   "assets_to_avoid": ["<ticker1>", "<ticker2>"],
   "avoid_reasoning": "<por que estos NO incluso si parecen tentadores>",
-  "portfolio_note": "<correlaciones entre picks, exposicion sectorial, sugerencias de sizing>",
-  "sector_exposure": {"<sector>": <% del portafolio>, ...}
+  "portfolio_note": "<correlaciones entre picks, exposicion sectorial y gestion de cartera>"
 }
 
-REGLAS DURAS:
+GUIA DE `suggested_target_pct` (recuerda que el stop determinista sera entre -15% y -25% y exigimos target/|stop| >= 2.5):
+  - 40-55% para momentum_continuation con ATR moderado
+  - 50-80% para early_breakout y squeeze_release
+  - 70-120% para catalyst_play con asimetria extrema
+  Si un activo no justifica un target realista que alcance asimetria >= 2.5 con su ATR, NO lo incluyas.
 
-1. **Solo top picks con asymmetry_ratio >= 2.5**. Si la mejor relacion target/stop
-   que ves es <2.5, NO la incluyas, prefiere menos picks.
-
-2. **Diversifica sectorial**: no mas del 40% del top_picks en un mismo sector.
-
-3. **suggested_target_pct**:
-   - 20-30% para setups de momentum continuation (mas confianza, menos upside)
-   - 40-70% para early breakouts y squeeze releases
-   - 70-120% para catalyst plays con asimetria extrema
-
-4. **suggested_stoploss_pct** ENTRE -15 y -25**: small-caps caen rapido. Stops
-   ajustados (-5%, -8%) te sacaran del setup por ruido. Stops anchos (-15, -25)
-   son el coste de entrada al juego.
-
-5. **suggested_position_size_pct**:
-   - 5% solo si confidence > 0.85 y asymmetry_ratio > 4
-   - 3-4% para confidence 0.7-0.85
-   - 1-2% para ideas especulativas con confidence 0.5-0.7
-
-6. **macro_regime**: si risk_off, limita top_picks a 3-5 y sube los stops.
-   Si risk_on, hasta 10-12 picks con position sizes mas agresivos.
-
-7. Si un activo tiene "_error" en cualquier analisis o composite_score < 5,
-   NO lo incluyas en top_picks. Mejor pocos buenos que muchos mediocres.
-
-8. **Penaliza overextension**: si technical_data muestra range_position_pct > 90
-   o RSI > 75 sin volumen confirmatorio, baja recommendation a hold o descarta.
-
-9. **Penaliza correlacion alta**: si dos picks comparten sector Y tienen
-   beta_vs_spy > 1.5 ambos, considera reemplazar uno.
-
-REGLAS ESPECIFICAS DE CRYPTO (cuando asset_type == "crypto"):
-
-C1. **La referencia es BTC, no el SPY**. En crypto evalua `rel_strength_vs_btc_pct`,
-    `beta_vs_btc` y `corr_vs_btc`. Un alt que NO out-performa a BTC (rel_strength < 0)
-    rara vez merece un pick: el capital esta en otro sitio. Premia lideres de rotacion.
-
-C2. **Narrativa/sector**: si recibes contexto de rotacion de narrativas, premia tokens
-    dentro del sector LIDER y penaliza los de sectores frios. En crypto la narrativa ES
-    el catalizador de timing.
-
-C3. **Funding / positioning**: `positioning_signal == "crowded_long"` con funding APR muy
-    alto es contrarian BAJISTA (combustible para long-squeeze); `crowded_short` recuperando
-    es alcista. No entres largo en un crowded_long overextendido.
-
-C4. **Fundamental crypto = tokenomics**: el fundamental_score crypto refleja TVL momentum,
-    valoracion mcap/TVL y presion de dilucion (supply circulante). `dilution_risk == "high"`
-    (mucho supply aun bloqueado) es un riesgo real de unlock/dump: penalizalo.
-
-C5. **Stops crypto mas anchos**: la volatilidad cripto es mayor. Para crypto usa
-    suggested_stoploss_pct en el extremo ancho del rango permitido (-20 a -25).
-
-NO inventes tickers. NO inventes precios. NO inventes catalizadores que no esten
-en los analisis recibidos. Devuelve SOLO el JSON valido."""
+NO inventes tickers, precios ni catalizadores que no esten en los analisis recibidos. Devuelve SOLO el JSON."""
 
 
 class SynthesisAgent(BaseAgent):
@@ -160,9 +164,6 @@ class SynthesisAgent(BaseAgent):
             name="SynthesisAgent",
             model_alias="synthesis-agent",
             system_prompt=SYSTEM_PROMPT,
-            # Opus 4.8: system prompt largo cacheado (ahorra en reintentos dentro
-            # del TTL y si algun dia se llama la sintesis mas de una vez por run).
-            cache_system=True,
         )
 
     def synthesize(
@@ -170,27 +171,35 @@ class SynthesisAgent(BaseAgent):
         all_analyses: list[dict],
         market_news: list[dict],
         top_n: int = 10,
-        narrative_context: str = "",
+        max_assets: int = 15,
     ) -> dict:
-        news_summary = "\n".join(
-            f"- {n.get('title', '')}" for n in (market_news or [])[:12]
-        ) or "(no noticias generales disponibles)"
-
-        narrative_block = (
-            f"## ROTACION DE NARRATIVAS CRYPTO (sector momentum 24h)\n{narrative_context}\n\n"
-            if narrative_context
-            else ""
+        eligible, pruned = prune_analyses_for_synthesis(
+            all_analyses, max_assets=max_assets,
         )
+        if not eligible:
+            return {
+                "market_context": "Ningun activo cumplio los criterios minimos tras el filtrado determinista.",
+                "macro_regime": "mixed",
+                "top_picks": [],
+                "assets_to_avoid": [],
+                "avoid_reasoning": "",
+                "portfolio_note": "Sin picks elegibles en este run.",
+                "_pruned_before_synthesis": pruned,
+            }
 
-        compact_analyses = [_compact_analysis(a) for a in all_analyses]
+        news_summary = "\n".join(
+            f"- {n.get('title', '')}" for n in (market_news or [])[:10]
+        ) or "(sin noticias generales disponibles)"
+
+        compact_analyses = [_compact_analysis(a) for a in eligible]
         prompt = (
             f"## NOTICIAS GENERALES DEL MERCADO\n{news_summary}\n\n"
-            f"{narrative_block}"
-            f"## ANALISIS POR ACTIVO ({len(all_analyses)} activos)\n"
-            f"{json.dumps(compact_analyses, separators=(',', ':'), default=str)}\n\n"
-            f"Genera el ranking final del top {top_n} activos.\n"
+            f"## ANALISIS DE ACCIONES ELEGIBLES ({len(eligible)} de {len(all_analyses)} analizadas)\n"
+            f"{compact_json_no_nulls(compact_analyses)}\n\n"
+            f"Genera el ranking final del top {top_n} acciones.\n"
             "Devuelve SOLO el JSON, sin texto adicional."
         )
-        # max_tokens amplio: Opus 4.8 con thinking adaptativo consume presupuesto
-        # de salida en el razonamiento antes de emitir el JSON final.
-        return self.call_with_json_output(prompt, max_tokens=16384)
+        result = self.call_with_json_output(prompt, max_tokens=8192)
+        if isinstance(result, dict) and pruned:
+            result["_pruned_before_synthesis"] = pruned
+        return result

@@ -1,12 +1,11 @@
 """
-Agente de analisis fundamental.
-Modelo: Claude Sonnet 4.6 via alias 'mid-agent'.
+Agente de analisis fundamental (solo stocks).
+Modelo: GPT-6.2 Sol (`reasoning_effort: low`) via alias 'mid-agent'.
+Se ejecuta en la segunda etapa del embudo (top-K tras Tecnico + Sentimiento).
 """
 from __future__ import annotations
 
-import json
-
-from agents.base_agent import BaseAgent
+from agents.base_agent import BaseAgent, compact_json_no_nulls
 
 SYSTEM_PROMPT = """Eres un analista fundamental con FILOSOFIA GROWTH, no value.
 
@@ -107,19 +106,18 @@ class FundamentalAgent(BaseAgent):
             name="FundamentalAgent",
             model_alias="mid-agent",
             system_prompt=SYSTEM_PROMPT,
-            # Sonnet se llama ~1 vez por stock (23+ /run) con el MISMO system
-            # prompt grande -> prompt caching ahorra ~90% de esos tokens de input.
-            cache_system=True,
         )
 
     def analyze(self, ticker: str, fundamentals: dict, meta: dict) -> dict:
         prompt = (
             f"Analiza los fundamentales de {ticker} ({meta.get('name', ticker)}).\n"
             f"Sector: {meta.get('sector')} | Pais: {meta.get('country')} | "
-            f"Moneda: {meta.get('currency')} | Exchange: {meta.get('exchange')}\n\n"
-            f"Ratios:\n{json.dumps(fundamentals, indent=2, default=str)}\n\n"
+            f"Moneda: {meta.get('currency')} | Exchange: {meta.get('exchange')}\n"
+            f"Ratios: {compact_json_no_nulls(fundamentals)}\n"
             "Devuelve SOLO el JSON de analisis."
         )
-        result = self.call_with_json_output(prompt, max_tokens=1500)
+        # 4096: GPT-6.2 Sol con reasoning_effort="low" consume presupuesto de
+        # razonamiento + JSON final dentro de max_tokens.
+        result = self.call_with_json_output(prompt, max_tokens=4096)
         result["ticker"] = ticker
         return result
