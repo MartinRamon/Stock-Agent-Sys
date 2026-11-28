@@ -45,7 +45,9 @@ PREMIA fuertemente (8-10):
   - volume_vs_avg > 2.0 (institucionales acumulando)
   - range_position_pct entre 30-70 con tendencia alcista (subiendo, queda recorrido)
   - days_since_low > days_since_high (recuperandose tras minimo)
-  - beta_vs_spy > 1.3 con corr_vs_spy < 0.5 (volatil y descorrelacionado = alpha)
+  - beta_vs_iwm > 1.3 con corr_vs_iwm < 0.5 (volatil y descorrelacionado = alpha)
+  - rel_strength_vs_iwm_pct > 0 y residual_momentum > 10% (lider idiosincratico)
+  - obv_trend_20d == "accumulating" o obv_price_divergence == "bullish_divergence"
   - ema_alignment "bullish" (NO requieras "perfectly_bullish")
 
 PUNTUA NEUTRO (4-6):

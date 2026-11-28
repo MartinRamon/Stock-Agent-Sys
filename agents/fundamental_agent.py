@@ -82,6 +82,14 @@ PENALIZA (0-3):
 BONUS sobre el score base (sumar al criterio fundamental, max +2):
   - +1 si short_pct_float > 0.20 (squeeze setup pendiente)
   - +1 si insider_transactions.n_buys >= 2 con value_usd > 100k
+  - +1 si sue_score >= 1.5 (sorpresa de beneficios estandarizada reciente / PEAD)
+
+CAJA Y RUNWAY DETERMINISTA (usa estos campos reales si vienen presentes):
+- `cash_runway_months` y `runway_status` (`cash_flow_positive|strong|adequate|tight|critical`):
+  anclan `financial_runway` a datos reales de `total_cash` y `free_cashflow`/`operating_cashflow`.
+  Si `runway_status` es `critical` (<6 meses) o `tight` (<12 meses) con perdidas, alerta
+  explicitamente del riesgo de dilucion.
+- `ev_to_revenue` y `gross_margin` son mas fiables que PE para empresas growth pre-profit.
 
 UNIDADES (importante para no malinterpretar):
 - debt_to_equity viene como RATIO: 0.5 = 50% deuda/equity, 1.5 = 150%, 5 = 500%.

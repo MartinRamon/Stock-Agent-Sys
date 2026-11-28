@@ -52,7 +52,7 @@ from agents.sentiment_agent import SentimentAgent
 from agents.synthesis_agent import SynthesisAgent
 from agents.technical_agent import TechnicalAgent
 from analysis.followup import build_followup_watch, classify_repeats
-from analysis.indicators import calculate_indicators
+from analysis.indicators import calculate_indicators, compute_market_regime
 from analysis.report_html import render_html
 from analysis.risk_manager import (
     apply_critique,
@@ -182,17 +182,21 @@ def select_tickers_for_fundamental(
     Decide que tickers pasan a FundamentalAgent (`gpt-6.2-sol`) tras la fase
     rapida (`TechnicalAgent` + `SentimentAgent` en `gpt-6-luna`).
 
-    Excluye:
-      - tickers con negativos duros confirmados (van a ser vetados igualmente)
-      - tickers donde la fase rapida fallo o `pre_score < min_pre_score`
-    Ordena por `(pre_score, priority_boost)` DESC y corta en `top_k`.
-    Si `funnel_cfg['enabled']` es False, pasan todos los que no tienen negativo duro.
+    Reglas:
+      - Excluye SIEMPRE tickers con negativos duros confirmados (van a ser vetados).
+      - P1: Los tickers rescatados por carriles de senal ortogonales
+        (`from_signal_lane=True`: insider_cluster, squeeze, SUE, residual_mom)
+        NO se descartan por `min_pre_score` y reciben prioridad para entrar en
+        `top_k`, evitando que un filtro puramente tecnico mate senales fundamentales.
+      - El resto se filtra por `pre_score >= min_pre_score` y se ordena por
+        `(pre_score, priority_boost)` DESC hasta completar `top_k`.
     """
     enabled = bool(funnel_cfg.get("enabled", True))
     top_k = int(funnel_cfg.get("top_k", 10))
     min_pre_score = float(funnel_cfg.get("min_pre_score", 4.5))
 
-    candidates: list[tuple[float, int, str]] = []
+    signal_lane_cands: list[tuple[float, int, str]] = []
+    regular_cands: list[tuple[float, int, str]] = []
     for a in fast_analyses:
         tk = a.get("ticker")
         if not tk:
@@ -201,8 +205,13 @@ def select_tickers_for_fundamental(
             logger.info("Fundamental funnel: %s omitido (negativo duro confirmado)", tk)
             continue
         pre = a.get("pre_score")
+        boost = int(catalysts.get(tk, {}).get("priority_boost", 0))
+        is_signal = bool(a.get("from_signal_lane"))
         if not enabled:
-            candidates.append((float(pre or 0.0), int(catalysts.get(tk, {}).get("priority_boost", 0)), tk))
+            regular_cands.append((float(pre or 0.0), boost, tk))
+            continue
+        if is_signal and pre is not None:
+            signal_lane_cands.append((float(pre), boost, tk))
             continue
         if pre is None or float(pre) < min_pre_score:
             logger.info(
@@ -210,15 +219,14 @@ def select_tickers_for_fundamental(
                 tk, pre, min_pre_score,
             )
             continue
-        boost = int(catalysts.get(tk, {}).get("priority_boost", 0))
-        candidates.append((float(pre), boost, tk))
+        regular_cands.append((float(pre), boost, tk))
 
-    candidates.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    signal_lane_cands.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    regular_cands.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    ordered = signal_lane_cands + regular_cands
     if enabled and top_k > 0:
-        selected = [tk for _, _, tk in candidates[:top_k]]
-    else:
-        selected = [tk for _, _, tk in candidates]
-    return selected
+        return [tk for _, _, tk in ordered[:top_k]]
+    return [tk for _, _, tk in ordered]
 
 
 # ============================================================
@@ -229,8 +237,9 @@ class PipelineState(TypedDict, total=False):
     watchlist: dict
     raw_stock_data: dict
     raw_news: dict
-    catalysts: dict                        # {ticker: {earnings, news_keywords, priority_boost}}
+    catalysts: dict                        # {ticker: {earnings, binary_earnings_risk, news_keywords, priority_boost}}
     benchmark_ohlcv: object                # DataFrame del benchmark de equities (IWM/SPY)
+    market_regime: dict                    # P4: regimen cuantitativo IWM + VIX
     stock_weights: dict
     fast_analyses: Annotated[list, operator.add]
     fundamental_tickers: list[str]
@@ -302,7 +311,9 @@ def collect_data_node(state: PipelineState) -> dict:
         screen_cfg = dict(stock_cfg, max_candidates=max_cand * mult, data_source="polygon")
     else:
         screen_cfg = stock_cfg
-    stock_candidates = screen_stocks(stock_universe, screen_cfg)
+    # P6: enrich_meta=False porque fetch_stock_data descarga info acto seguido
+    # (ahorra 25 llamadas duplicadas a yf.Ticker().info contra el rate-limit).
+    stock_candidates = screen_stocks(stock_universe, screen_cfg, enrich_meta=False)
 
     finalist_tickers = [c.ticker for c in stock_candidates]
     period = cfg.get("analysis", {}).get("period", "1y")
@@ -337,14 +348,32 @@ def collect_data_node(state: PipelineState) -> dict:
         stock_candidates = kept_cands
         finalist_tickers = list(stocks.keys())
 
+    # P1: propagar señales de carriles ortogonales y payloads ya descargados
+    # (residual_momentum, SUE, FINRA short interest, Form 4 insiders) para que
+    # nunca se pierdan ni se descarguen dos veces.
+    signal_lane_tickers: list[str] = []
     for cand in stock_candidates:
-        if cand.ticker in stocks:
-            stocks[cand.ticker]["screener"] = {
-                "why_passed": cand.why_passed,
-                "momentum_score": cand.momentum_score,
-                "volume_spike": cand.volume_spike,
-                "pct_from_52w_high": cand.pct_from_52w_high,
-            }
+        if cand.ticker not in stocks:
+            continue
+        stocks[cand.ticker]["screener"] = {
+            "why_passed": cand.why_passed,
+            "momentum_score": cand.momentum_score,
+            "volume_spike": cand.volume_spike,
+            "pct_from_52w_high": cand.pct_from_52w_high,
+            "residual_momentum": cand.residual_momentum,
+            "from_signal_lane": cand.from_signal_lane,
+        }
+        if cand.from_signal_lane:
+            signal_lane_tickers.append(cand.ticker)
+        payload = cand.signal_payload or {}
+        fund = stocks[cand.ticker].setdefault("fundamentals", {})
+        if payload.get("sue_score") is not None:
+            fund["sue_score"] = payload["sue_score"]
+        if isinstance(payload.get("insider_transactions"), dict):
+            fund["insider_transactions"] = payload["insider_transactions"]
+        if isinstance(payload.get("short_interest"), dict):
+            from collectors.fundamentals_enricher import _merge_finra
+            _merge_finra(fund, payload["short_interest"])
 
     catalyst_cfg = cfg.get("catalyst_screener", {})
     earnings: dict[str, dict] = {}
@@ -377,15 +406,24 @@ def collect_data_node(state: PipelineState) -> dict:
 
     insider_cfg = cfg.get("insider", {"enabled": True, "lookback_days": 90})
     if stocks:
+        # P1: incluir SIEMPRE tickers de carriles ortogonales + catalysts en insiders
+        insider_pool: list[str] = []
+        for tk in signal_lane_tickers + list(catalysts.keys()):
+            if tk not in insider_pool:
+                insider_pool.append(tk)
         enrich_fundamentals(
             stocks,
-            insider_tickers=(list(catalysts.keys())[:15]
-                             if insider_cfg.get("enabled", True) else []),
+            insider_tickers=(insider_pool[:20] if insider_cfg.get("enabled", True) else []),
             insider_lookback_days=insider_cfg.get("lookback_days", 90),
         )
 
     bench_ticker = cfg.get("backtesting", {}).get("benchmark", "IWM")
     bench_ohlcv = fetch_benchmark_ohlcv(bench_ticker, period)
+    # P4: regimen cuantitativo de mercado (IWM + ^VIX best-effort)
+    vix_ohlcv = fetch_benchmark_ohlcv("^VIX", "3mo")
+    market_regime = compute_market_regime(bench_ohlcv, vix_ohlcv, benchmark_name=bench_ticker)
+    logger.info("[%s] [REGIME] %s", state["run_id"], market_regime.get("summary"))
+
     stock_weights = _resolve_stock_weights(cfg, state["run_id"])
 
     logger.info(
@@ -406,6 +444,7 @@ def collect_data_node(state: PipelineState) -> dict:
         "raw_news": news,
         "catalysts": catalysts,
         "benchmark_ohlcv": bench_ohlcv,
+        "market_regime": market_regime,
         "stock_weights": stock_weights,
     }
 
@@ -459,19 +498,32 @@ def analyze_stock_fast_node(state: dict) -> dict:
 
     logger.info("Fast analysis (Tech+Sent): %s", ticker)
 
-    indicators = calculate_indicators(data["ohlcv"], benchmark_df=benchmark_ohlcv)
+    indicators = calculate_indicators(
+        data["ohlcv"], benchmark_df=benchmark_ohlcv, benchmark_label="iwm",
+    )
     price = indicators.get("price") if indicators else None
 
-    if indicators and "screener" in data:
-        indicators["screener_reasons"] = data["screener"].get("why_passed")
-        indicators["screener_momentum_score"] = data["screener"].get("momentum_score")
+    screener_info = data.get("screener") or {}
+    if indicators and screener_info:
+        indicators["screener_reasons"] = screener_info.get("why_passed")
+        indicators["screener_momentum_score"] = screener_info.get("momentum_score")
+        if screener_info.get("residual_momentum") is not None:
+            indicators["residual_momentum"] = screener_info.get("residual_momentum")
 
     catalyst_articles: list[dict] = []
     if catalyst.get("earnings"):
+        earn_ctx = catalyst["earnings"].get("context", "")
+        risk_note = (
+            " [BINARY GAP RISK - UPCOMING BEFORE REPORT]"
+            if catalyst.get("binary_earnings_risk")
+            else " [POST-EARNINGS PEAD WINDOW]"
+            if earn_ctx == "recent"
+            else ""
+        )
         catalyst_articles.append({
             "source": "earnings_calendar",
-            "title": f"{ticker} earnings {catalyst['earnings'].get('context', '')}: {catalyst['earnings'].get('earnings_date')}",
-            "description": f"Earnings in {catalyst['earnings'].get('days_to')} days",
+            "title": f"{ticker} earnings {earn_ctx}: {catalyst['earnings'].get('earnings_date')}{risk_note}",
+            "description": f"Earnings delta: {catalyst['earnings'].get('days_to')} days",
         })
     for kw in catalyst.get("news_keywords", []):
         catalyst_articles.append({
@@ -499,6 +551,7 @@ def analyze_stock_fast_node(state: dict) -> dict:
         "atr_pct_of_price": (indicators or {}).get("atr_pct_of_price"),
         "price":            price,
         "pre_score":        round(pre_score, 2) if pre_score is not None else None,
+        "from_signal_lane": bool(screener_info.get("from_signal_lane")),
         "technical_score":  tech.get("score"),
         "sentiment_score":  sent.get("score"),
         "technical_data":   tech,
@@ -676,7 +729,11 @@ def synthesis_node(state: PipelineState) -> dict:
         return {"synthesis_result": result}
 
     result = AGENTS.get_synthesis().synthesize(
-        analyses, market_news, top_n=top_n, max_assets=max_assets,
+        analyses,
+        market_news,
+        top_n=top_n,
+        max_assets=max_assets,
+        market_regime=state.get("market_regime"),
     )
     return {"synthesis_result": result}
 
@@ -807,7 +864,14 @@ def risk_mgmt_node(state: PipelineState) -> dict:
         picks, crit_adj = apply_critique(picks, crit["verdicts"])
 
     atr_map = {a["ticker"]: a.get("atr_pct_of_price") for a in analyses}
-    kept, adjustments = apply_risk_management(picks, sector_map, risk_cfg, atr_map=atr_map)
+    kept, adjustments = apply_risk_management(
+        picks,
+        sector_map,
+        risk_cfg,
+        atr_map=atr_map,
+        catalysts_map=state.get("catalysts"),
+        market_regime=state.get("market_regime"),
+    )
     all_adjustments = pre_adj + crit_adj + adjustments
     result["top_picks"] = kept
     result["sector_exposure"] = compute_sector_exposure(kept, sector_map)

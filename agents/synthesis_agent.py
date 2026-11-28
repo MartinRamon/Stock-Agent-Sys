@@ -172,6 +172,7 @@ class SynthesisAgent(BaseAgent):
         market_news: list[dict],
         top_n: int = 10,
         max_assets: int = 15,
+        market_regime: dict | None = None,
     ) -> dict:
         eligible, pruned = prune_analyses_for_synthesis(
             all_analyses, max_assets=max_assets,
@@ -179,7 +180,7 @@ class SynthesisAgent(BaseAgent):
         if not eligible:
             return {
                 "market_context": "Ningun activo cumplio los criterios minimos tras el filtrado determinista.",
-                "macro_regime": "mixed",
+                "macro_regime": (market_regime or {}).get("quantitative_regime", "mixed"),
                 "top_picks": [],
                 "assets_to_avoid": [],
                 "avoid_reasoning": "",
@@ -191,8 +192,17 @@ class SynthesisAgent(BaseAgent):
             f"- {n.get('title', '')}" for n in (market_news or [])[:10]
         ) or "(sin noticias generales disponibles)"
 
+        regime_block = ""
+        if isinstance(market_regime, dict) and market_regime.get("summary"):
+            regime_block = (
+                f"## REGIMEN CUANTITATIVO DE MERCADO (IWM + VIX — usar como ancla de macro_regime)\n"
+                f"{market_regime['summary']}\n"
+                f"{compact_json_no_nulls(market_regime)}\n\n"
+            )
+
         compact_analyses = [_compact_analysis(a) for a in eligible]
         prompt = (
+            f"{regime_block}"
             f"## NOTICIAS GENERALES DEL MERCADO\n{news_summary}\n\n"
             f"## ANALISIS DE ACCIONES ELEGIBLES ({len(eligible)} de {len(all_analyses)} analizadas)\n"
             f"{compact_json_no_nulls(compact_analyses)}\n\n"
