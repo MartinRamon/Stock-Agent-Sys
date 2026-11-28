@@ -48,12 +48,58 @@ _DEF_TRIM_FACTOR = 0.5             # factor aplicado al size si el critico dice 
 # el drift de noticias negativas es mas fuerte y persistente en small caps).
 # Solo vetan si el SentimentAgent los reporta CONFIRMADOS con titular citado.
 _HARD_NEGATIVE_EVENTS = {
-    # equities
     "dilution", "secondary_offering", "going_concern", "sec_investigation",
     "guidance_cut", "delisting", "fraud", "bankruptcy",
-    # crypto
-    "hack", "exploit", "depeg", "rug", "regulatory_action", "unlock_dump",
 }
+
+
+def has_confirmed_hard_negative(
+    analysis: dict,
+    veto_types: Optional[set] = None,
+) -> Optional[str]:
+    """
+    Devuelve el motivo string si `analysis` tiene un evento negativo duro
+    CONFIRMADO con titular citado, o None en caso contrario.
+    Reutilizado por el embudo 2-etapas, la poda de sintesis y el veto de riesgo.
+    """
+    if not isinstance(analysis, dict):
+        return None
+    veto_types = veto_types or _HARD_NEGATIVE_EVENTS
+    sent = analysis.get("sentiment_data") or {}
+    if not isinstance(sent, dict):
+        return None
+    for ev in (sent.get("hard_negative_events") or []):
+        if not isinstance(ev, dict):
+            continue
+        ev_type = str(ev.get("type") or "").strip().lower().replace(" ", "_")
+        evidence = str(ev.get("evidence") or "").strip()
+        if ev.get("confirmed") and evidence and ev_type in veto_types:
+            return f"{ev_type}: {evidence[:120]}"
+    return None
+
+
+def hydrate_picks_from_analyses(picks: list[dict], analyses: list[dict]) -> list[dict]:
+    """
+    Rellena in-place los campos deterministas que SynthesisAgent ya no necesita
+    repetir en su JSON de salida (ahorra tokens de output y evita alucinaciones):
+    asset_type, name, composite_score y sub-scores.
+    """
+    by_ticker = {a.get("ticker"): a for a in analyses if isinstance(a, dict)}
+    for p in picks:
+        if not isinstance(p, dict):
+            continue
+        a = by_ticker.get(p.get("ticker"))
+        if not a:
+            continue
+        p.setdefault("asset_type", a.get("asset_type", "stock"))
+        if not p.get("name") and a.get("name"):
+            p["name"] = a["name"]
+        if p.get("composite_score") is None and a.get("composite_score") is not None:
+            p["composite_score"] = a["composite_score"]
+        for field in ("technical_score", "fundamental_score", "sentiment_score"):
+            if p.get(field) is None and a.get(field) is not None:
+                p[field] = a[field]
+    return picks
 
 
 def _to_float(x) -> Optional[float]:
@@ -175,17 +221,8 @@ def enforce_hard_negative_veto(
     adjustments: list[str] = []
     for p in picks:
         t = p.get("ticker", "?")
-        sent = (by_ticker.get(t) or {}).get("sentiment_data") or {}
-        events = sent.get("hard_negative_events") or []
-        veto_reason = None
-        for ev in events:
-            if not isinstance(ev, dict):
-                continue
-            ev_type = str(ev.get("type") or "").strip().lower().replace(" ", "_")
-            evidence = str(ev.get("evidence") or "").strip()
-            if ev.get("confirmed") and evidence and ev_type in veto_types:
-                veto_reason = f"{ev_type}: {evidence[:120]}"
-                break
+        a = by_ticker.get(t)
+        veto_reason = has_confirmed_hard_negative(a, veto_types=veto_types) if a else None
         if veto_reason:
             adjustments.append(f"{t}: VETADO (negativo duro confirmado -- {veto_reason})")
             continue
@@ -270,14 +307,18 @@ def apply_risk_management(
         if atr_pct and atr_pct > 0:
             atr_stop = _clamp(-c["atr_stop_mult"] * atr_pct, c["stop_lo"], c["stop_hi"])
             atr_stop = round(atr_stop, 1)
-            if stop is None or abs(atr_stop - stop) > 0.05:
+            if stop is None:
+                adjustments.append(
+                    f"{t}: stop {atr_stop}% ({c['atr_stop_mult']:g}x ATR {atr_pct:.1f}%)"
+                )
+            elif abs(atr_stop - stop) > 0.05:
                 adjustments.append(
                     f"{t}: stop {stop}% -> {atr_stop}% "
                     f"({c['atr_stop_mult']:g}x ATR {atr_pct:.1f}%)"
                 )
             stop = atr_stop
         elif stop is None or stop >= 0:
-            adjustments.append(f"{t}: stop ausente/invalido -> {c['stop_hi']}%")
+            adjustments.append(f"{t}: stop determinista por defecto -> {c['stop_hi']}%")
             stop = c["stop_hi"]
         else:
             cl = _clamp(stop, c["stop_lo"], c["stop_hi"])
@@ -297,7 +338,8 @@ def apply_risk_management(
                 target = cl
 
         asym = round(target / abs(stop), 2) if stop else 0.0
-        if asym != _to_float(p.get("asymmetry_ratio")):
+        llm_asym = _to_float(p.get("asymmetry_ratio"))
+        if llm_asym is not None and asym != llm_asym:
             adjustments.append(
                 f"{t}: asymmetry {p.get('asymmetry_ratio')} -> {asym} (recalc target/|stop|)"
             )
@@ -310,7 +352,12 @@ def apply_risk_management(
             if llm_size is not None and llm_size > 0:
                 candidates.append(llm_size)
             size = min(candidates)
-            if size != llm_size:
+            if llm_size is None:
+                adjustments.append(
+                    f"{t}: position size {size}% "
+                    f"(riesgo fijo {c['risk_per_trade']:g}% / stop {abs(stop):g}%)"
+                )
+            elif size != llm_size:
                 adjustments.append(
                     f"{t}: position size {llm_size}% -> {size}% "
                     f"(riesgo fijo {c['risk_per_trade']:g}% / stop {abs(stop):g}%)"

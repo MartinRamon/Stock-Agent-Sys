@@ -8,13 +8,10 @@
 # Mantenimiento: anade/quita tickers libremente. Borrar grandes-caps
 # nunca duele (estan filtrados por market cap igualmente). Lo critico
 # es que esten cotizando, activos y con datos en Yahoo Finance.
-#
-# Para crypto NO hay universo estatico: el screener consume directamente
-# CoinGecko /coins/markets filtrando por rank y volumen.
 # =============================================================
 
 # Small/mid-cap USA por sector (~150 tickers). Mezcla de growth,
-# biotech, fintech, semis, EV, AI, espacio, crypto-adjacent.
+# biotech, fintech, semis, EV, AI, espacio y fintech.
 stocks_usa:
   # Tech / SaaS / AI-adjacent
   - PLTR    # Palantir
