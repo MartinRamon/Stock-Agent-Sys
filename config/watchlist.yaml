@@ -107,29 +107,6 @@ stock_screener:
       min_sue: 1.5               # sorpresa de beneficios estandarizada
       max_tickers: 80
 
-# --- Criterios de screening de crypto ---
-crypto_screener:
-  # Rank de CoinGecko: 30-150 = ni mega-cap (BTC/ETH) ni micro-cap especulativo
-  min_market_cap_rank: 30
-  max_market_cap_rank: 150
-
-  min_volume_usd: 10_000_000      # liquidez minima 24h
-  min_market_cap_usd: 100_000_000
-
-  # Exclusiones (F5/A4): fuera stablecoins, wrapped y liquid-staking tokens.
-  # No tienen asimetria de momentum; solo ensucian los finalistas.
-  exclude_stablecoins: true
-  exclude_wrapped_lst: true
-  exclude_symbols: []             # simbolos extra a excluir manualmente (lowercase)
-
-  # Momentum
-  any_of:
-    - min_change_7d:   8.0
-    - min_change_24h:  4.0
-    - rsi_below_70:    true       # no sobrecomprado todavia
-
-  max_candidates: 10
-
 # --- Catalysts: priorizar activos con eventos recientes ---
 catalyst_screener:
   enabled: true
@@ -163,6 +140,18 @@ analysis:
   schedule_time: "09:00"          # hora (Europe/Madrid) del run programado
   schedule_day_of_week: "mon"     # "" o null = diario; "mon" = solo lunes (semanal)
   top_n_results: 10
+  # Poda previa a SynthesisAgent: solo llegan activos elegibles (sin _error,
+  # composite >= 5.0 y sin negativos duros confirmados), top N por composite.
+  synthesis_max_assets: 15
+
+  # --- Embudo 2 etapas para FundamentalAgent (gpt-6.2-sol) ---
+  # Technical + Sentiment (gpt-6-luna, barato) corren sobre todos los finalistas;
+  # FundamentalAgent (gpt-6.2-sol) solo se invoca sobre el top_k que supera
+  # min_pre_score y no tiene negativos duros confirmados.
+  fundamental_funnel:
+    enabled: true
+    top_k: 10
+    min_pre_score: 4.5
 
   # --- Critico adversarial (produccion 2026-07) ---
   # Tras la sintesis, un modelo de OTRA familia (critic-agent en
@@ -187,12 +176,8 @@ analysis:
     technical:   0.50             # timing es lo mas importante en small-cap
     fundamental: 0.20             # growth>profit, peso bajo
     sentiment:   0.30             # catalysts mueven precios pequenos
-  weights_crypto:
-    technical:   0.50             # timing/fuerza relativa vs BTC + derivados
-    fundamental: 0.15             # tokenomics real (TVL momentum + dilucion)
-    sentiment:   0.35             # narrativa/catalizadores on-chain
 
-# --- Risk management que Opus debe respetar ---
+# --- Risk management (capa determinista) ---
 risk:
   default_target_pct: [25, 80]    # rango sugerido al LLM
   default_stop_pct:   [-15, -25]
@@ -238,7 +223,6 @@ backtesting:
   # el coeficiente, por eso no se usa todavia.)
   commission_bps_per_side: 5      # 0.05% por lado (compra y venta)
   slippage_bps_stock: 45          # round-trip 100bps (0.45%/lado: spread/impacto small-cap)
-  slippage_bps_crypto: 60         # round-trip 130bps (0.60%/lado: liquidez de alts)
   slippage_bps_benchmark: 2       # 0.02% por lado (IWM/SPY ultra-liquidos)
 
   # --- Realismo (Block D): survivorship / delisting ---

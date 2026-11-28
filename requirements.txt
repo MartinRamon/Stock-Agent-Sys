@@ -8,9 +8,6 @@ edgartools>=5.34.0
 # pandas-ta 0.4.71b0+ es la unica version reciente en PyPI; requiere numpy>=2.2.6
 pandas-ta>=0.4.71b0,<0.5
 requests>=2.31.0
-# A2: funding rate + open interest de perps (binance swap). Opcional: si falta,
-# los derivados se desactivan y el pipeline sigue (ver derivatives_collector.py).
-ccxt>=4.3.0
 feedparser>=6.0.10
 newsapi-python>=0.2.7
 apscheduler>=3.10.0
