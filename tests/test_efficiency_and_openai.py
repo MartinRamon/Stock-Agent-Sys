@@ -519,7 +519,7 @@ def test_end_to_end_pipeline_mocked_and_db_compat() -> bool:
                 base_agent._get_proxy_client, base_agent.LITELLM_USE_PROXY,
             )
             sup.build_stock_universe = lambda static, cfg: tickers
-            sup.screen_stocks = lambda u, cfg: fake_cands
+            sup.screen_stocks = lambda u, cfg, **kw: fake_cands
             sup.fetch_stock_data = lambda tks, p: fake_stocks
             sup.find_upcoming_earnings = lambda tks, days_window=7: {}
             sup.fetch_all_news = lambda tks, **kw: {

@@ -30,9 +30,10 @@ stock_screener:
   min_market_cap: 100_000_000
   max_market_cap: 5_000_000_000
 
-  # Liquidez minima: evitar pump-and-dumps obvios
-  min_avg_volume:   500_000      # acciones / dia
-  min_price:        2.0           # filtra penny stocks chiclosos
+  # Liquidez minima: evitar pump-and-dumps y trampas de bajo volumen en dolares
+  min_avg_volume:        100_000    # suelo minimo de acciones / dia
+  min_avg_dollar_volume: 3_000_000  # liquidez real >= $3M / dia (evita $2 x 500k = $1M)
+  min_price:             2.0        # filtra penny stocks chiclosos
 
   # --- Universo DINAMICO (fix del universo estatico auto-estrechante, A1/A2) ---
   # La lista curada de universe.yaml SIEMPRE entra; aqui se AMPLIA con la
@@ -202,6 +203,15 @@ risk:
   # Factor aplicado al position size cuando el critico adversarial emite
   # "trim" (ver analysis.critique). Solo reduce, nunca amplia.
   critique_trim_factor: 0.5
+
+  # Reduccion de tamano si hay earnings inminentes en 0..5 dias (riesgo binario de gap)
+  earnings_binary_trim_factor: 0.5
+
+  # Cap de exposicion bruta si el regimen cuantitativo de IWM/VIX es risk_off
+  risk_off_max_gross_pct: 25.0
+
+  # Techo de cordura del target ligado a ATR% por horizonte (evita targets irreales)
+  atr_target_cap_enabled: true
 
 # --- Backtesting ---
 backtesting:
