@@ -1,18 +1,16 @@
 langgraph>=0.2.0,<0.3
-litellm>=1.50.0,<2
-openai>=1.40.0
+# litellm solo es necesario si se levanta el proxy local (en GitHub Actions /
+# modo directo LITELLM_USE_PROXY=false se usa el SDK oficial `openai` directo).
+openai>=1.50.0
 yfinance>=0.2.40
-# A: insiders Form 4 de SEC EDGAR (fundamentales fiables para small-cap).
-# Opcional en runtime: si falta, sec_collector degrada y se usa solo yfinance.
+# Insiders Form 4 de SEC EDGAR (opcional en runtime; degrada si falta).
 edgartools>=5.34.0
 # pandas-ta 0.4.71b0+ es la unica version reciente en PyPI; requiere numpy>=2.2.6
 pandas-ta>=0.4.71b0,<0.5
 requests>=2.31.0
 feedparser>=6.0.10
-newsapi-python>=0.2.7
 apscheduler>=3.10.0
 sqlalchemy>=2.0.0
-aiohttp>=3.9.0
 python-dotenv>=1.0.0
 e2b-code-interpreter>=1.0.0
 pandas>=2.3.2,<3

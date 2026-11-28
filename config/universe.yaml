@@ -70,7 +70,6 @@ stocks_usa:
   - MRNA    # Moderna
   - BNTX    # BioNTech
   - SRPT    # Sarepta
-  - EXAS    # Exact Sciences
   - VEEV    # Veeva Systems
   - PCVX    # Vaxcyte
   - RXRX    # Recursion Pharmaceuticals
@@ -90,7 +89,6 @@ stocks_usa:
   - RIOT    # Riot Platforms (BTC miner)
   - CLSK    # CleanSpark (BTC miner)
   - HUT     # Hut 8 Mining
-  - BITF    # Bitfarms
   - IREN    # Iris Energy
   - MSTR    # MicroStrategy
 
@@ -121,7 +119,6 @@ stocks_usa:
   - UEC     # Uranium Energy Corp
 
   # Energy small/mid (volatil)
-  - CIVI    # Civitas Resources
   - PR      # Permian Resources
   - SM      # SM Energy
   - CRC     # California Resources
@@ -133,14 +130,12 @@ stocks_europe:
   - WLN.PA     # Worldline
   - ALO.PA     # Alstom
   - ALATA.PA   # Atari
-  - CGG.PA     # CGG
   - VLA.PA     # Valneva (biotech)
   - GTT.PA     # GTT (LNG containers)
   - SOLB.BR    # Solvay
   - UCB.BR     # UCB
   - ARGX.BR    # argenx
   - AED.BR     # Aedifica
-  - GLPG.AS    # Galapagos
   - PHIA.AS    # Philips
   - ADYEN.AS   # Adyen
   - JET2.L     # Jet2 (AIM)

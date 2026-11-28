@@ -649,11 +649,16 @@ def screen_stocks(
                 logger.debug("Excluded %s: %s", ticker, reason)
 
         # Carril residual-momentum (UNION): fuerza idiosincratica, ortogonal
-        # al momentum bruto (que esta dominado por beta de mercado).
+        # al momentum bruto, pero sujeto a las exclusiones duras (no cazar
+        # cuchillos cayendo > -35% en 1 mes ni sobrecompra extrema RSI >= 85).
         if residual_cfg.get("enabled"):
             r = _residual_qualifies(data, residual_cfg)
             if r:
-                reasons.append(r)
+                ok_excl_res, excl_reason = _check_exclusions(data, exclude)
+                if ok_excl_res:
+                    reasons.append(r)
+                else:
+                    logger.debug("Excluded %s from residual_momentum: %s", ticker, excl_reason)
 
         if reasons:
             reasons_map[ticker] = reasons

@@ -308,9 +308,108 @@ def test_p7_atr_target_ceiling() -> bool:
         return False
 
 
+def test_p8_direct_openai_mode_and_fallback() -> bool:
+    print("[8] Direct OpenAI SDK (max_completion_tokens + fallback nativo)...", end=" ")
+    try:
+        import json
+        from types import SimpleNamespace
+        from agents import base_agent
+
+        ag = base_agent.BaseAgent("FundamentalAgent", "mid-agent", "sys")
+        kw = ag._build_kwargs(
+            "openai/gpt-6.2-sol", "openai/gpt-6.2-sol", "hi", 0.1, 4096, None,
+            json_mode=True, is_direct=True,
+        )
+        assert kw["model"] == "gpt-6.2-sol", kw
+        assert "max_completion_tokens" in kw and "max_tokens" not in kw, kw
+        assert kw["max_completion_tokens"] == 4096
+        assert "temperature" not in kw
+        assert kw["reasoning_effort"] == "low"
+
+        # Simular fallo del primario gpt-6.2-sol -> cae automaticamente a gpt-6.1-terra
+        attempted: list[str] = []
+
+        class _FailPrimaryCompletions:
+            def create(self, **kwargs):
+                attempted.append(kwargs["model"])
+                if kwargs["model"] == "gpt-6.2-sol":
+                    raise RuntimeError("primary unavailable")
+                return SimpleNamespace(
+                    model="gpt-6.1-terra",
+                    usage=SimpleNamespace(
+                        prompt_tokens=100, completion_tokens=50,
+                        prompt_tokens_details=SimpleNamespace(cached_tokens=0),
+                        completion_tokens_details=SimpleNamespace(reasoning_tokens=10),
+                    ),
+                    choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps({"score": 7})))],
+                )
+
+        orig_get_direct = base_agent._get_direct_client
+        orig_use_proxy = base_agent.LITELLM_USE_PROXY
+        base_agent._get_direct_client = lambda: SimpleNamespace(
+            chat=SimpleNamespace(completions=_FailPrimaryCompletions())
+        )
+        base_agent.LITELLM_USE_PROXY = False
+        base_agent.COST_TRACKER.reset()
+        try:
+            out = ag.call_with_json_output("test")
+        finally:
+            base_agent._get_direct_client = orig_get_direct
+            base_agent.LITELLM_USE_PROXY = orig_use_proxy
+
+        assert attempted == ["gpt-6.2-sol", "gpt-6.1-terra"], attempted
+        assert out == {"score": 7}, out
+        assert len(base_agent.COST_TRACKER.summary()["fallbacks"]) == 1
+        print("OK")
+        return True
+    except Exception as exc:
+        print(f"FAIL: {exc}")
+        return False
+
+
+def test_p9_residual_respects_exclusions() -> bool:
+    print("[9] residual_momentum respeta exclude (no cuchillos cayendo > -35%)...", end=" ")
+    try:
+        from screeners import stock_screener as ss
+
+        # Simular un crash de -45% en 1mo con residual_momentum alto: debe excluirse
+        crash_data = {
+            "price": 10.0, "avg_volume": 1_000_000, "avg_dollar_volume": 10_000_000,
+            "volume_today": 1_200_000, "return_1mo": -45.0, "return_3mo": -30.0,
+            "volume_spike": 1.2, "rsi_14": 26.0, "pct_from_52w_high": -65.0,
+            "pct_from_52w_low": 5.0, "market_cap": 1e9, "residual_momentum": 32.0,
+            "sector": "Tech", "name": "CRASH",
+        }
+        orig_fetch = ss._fetch_screen_data
+        ss._fetch_screen_data = lambda t, period="1y", bench_close=None: crash_data
+        try:
+            res = ss.screen_stocks(
+                ["CRASH"],
+                {
+                    "min_market_cap": 100_000_000,
+                    "max_market_cap": 5_000_000_000,
+                    "min_avg_volume": 100_000,
+                    "min_avg_dollar_volume": 3_000_000,
+                    "min_price": 2.0,
+                    "any_of": [{"min_return_1mo": 5.0}],
+                    "exclude": [{"max_price_drop_1mo": -35.0}, {"max_rsi_14": 85}],
+                    "discovery_lanes": {"residual_momentum": {"enabled": True, "min_pct": 10.0}},
+                },
+                enrich_meta=False,
+            )
+        finally:
+            ss._fetch_screen_data = orig_fetch
+        assert res == [], res
+        print("OK")
+        return True
+    except Exception as exc:
+        print(f"FAIL: {exc}")
+        return False
+
+
 def main() -> int:
     print("=" * 60)
-    print(" Predictive-Quality Upgrades Tests (P1-P7, offline)")
+    print(" Predictive-Quality & Production Upgrades Tests (offline)")
     print("=" * 60)
     results = [
         test_p1_signal_lane_funnel_priority(),
@@ -320,6 +419,8 @@ def main() -> int:
         test_p5_sue_freshness_and_finra_guard(),
         test_p6_dollar_volume_and_obv_iwm(),
         test_p7_atr_target_ceiling(),
+        test_p8_direct_openai_mode_and_fallback(),
+        test_p9_residual_respects_exclusions(),
     ]
     print("-" * 60)
     ok = sum(results)
