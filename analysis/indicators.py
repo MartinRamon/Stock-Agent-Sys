@@ -232,10 +232,8 @@ def calculate_indicators(
     listos para pasar al LLM.
 
     Si se pasa `benchmark_df` (OHLCV del benchmark), calcula beta, correlacion
-    y fuerza relativa. `benchmark_label` nombra las claves de salida:
-      - stocks: "spy"  -> beta_vs_spy / corr_vs_spy / rel_strength_vs_spy_pct
-      - crypto: "btc"  -> beta_vs_btc / corr_vs_btc / rel_strength_vs_btc_pct
-        (F3/A1: en crypto la fuerza relativa vs BTC es EL factor numero uno).
+    y fuerza relativa. `benchmark_label` nombra las claves de salida (default:
+    "spy" -> beta_vs_spy / corr_vs_spy / rel_strength_vs_spy_pct).
     """
     if df is None or len(df) < 30:
         return None
@@ -403,56 +401,3 @@ def calculate_indicators(
     except Exception as exc:
         logger.error("Indicator calculation error: %s", exc, exc_info=True)
         return None
-
-
-def crypto_ohlcv_to_dataframe(ohlcv_data) -> pd.DataFrame:
-    """
-    Convierte la respuesta de CoinGecko a DataFrame OHLCV diario.
-
-    Acepta dos formatos:
-      A) lista [[ts, O, H, L, C], ...]  -> /coins/{id}/ohlc (SIN volumen)
-      B) dict {prices, total_volumes}    -> /coins/{id}/market_chart (CON volumen)
-
-    Cuando recibe formato B, agrega los puntos por dia (resample 'D') para
-    obtener O/H/L/C diarios + volumen sumado.
-    """
-    if not ohlcv_data:
-        return pd.DataFrame()
-
-    # ---- Formato B: market_chart (con volumen) ----
-    if isinstance(ohlcv_data, dict):
-        prices = ohlcv_data.get("prices") or []
-        volumes = ohlcv_data.get("total_volumes") or []
-        if not prices:
-            return pd.DataFrame()
-
-        df_p = pd.DataFrame(prices, columns=["timestamp", "price"])
-        df_v = pd.DataFrame(volumes, columns=["timestamp", "volume"]) if volumes \
-            else pd.DataFrame(columns=["timestamp", "volume"])
-        df_p["timestamp"] = pd.to_datetime(df_p["timestamp"], unit="ms")
-        df_v["timestamp"] = pd.to_datetime(df_v["timestamp"], unit="ms") if not df_v.empty \
-            else df_v.get("timestamp")
-
-        df_p = df_p.set_index("timestamp").sort_index()
-        if not df_v.empty:
-            df_v = df_v.set_index("timestamp").sort_index()
-
-        # Agrega a diario: O/H/L/C de price + volumen sumado
-        ohlc = df_p["price"].resample("1D").ohlc()
-        ohlc.columns = ["Open", "High", "Low", "Close"]
-        if not df_v.empty:
-            vol = df_v["volume"].resample("1D").sum()
-            ohlc["Volume"] = vol
-        else:
-            ohlc["Volume"] = 0
-        return ohlc.dropna(subset=["Close"])
-
-    # ---- Formato A: /ohlc legacy (sin volumen) ----
-    if isinstance(ohlcv_data, list):
-        df = pd.DataFrame(ohlcv_data, columns=["timestamp", "Open", "High", "Low", "Close"])
-        df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
-        df.set_index("timestamp", inplace=True)
-        df["Volume"] = 0
-        return df
-
-    return pd.DataFrame()

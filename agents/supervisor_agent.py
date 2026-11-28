@@ -1,20 +1,35 @@
 """
-Supervisor del pipeline de analisis.
+Supervisor del pipeline de analisis (solo stocks, 100% OpenAI).
 
-Implementado con LangGraph para paralelismo nativo via Send API.
+Implementado con LangGraph y embudo en 2 etapas para minimizar coste:
 
-FLUJO:
-  collect_data --(fan-out: 1 Send por activo)--> analyze_stock | analyze_crypto
-                                                       |
-                                                       v
-                                  synthesis --> risk_mgmt --> generate_report --> END
-
-NOTAS TECNICAS:
-- Las instancias de agentes son SINGLETON (registry) para no reconfigurar
-  LiteLLM/OpenAI en cada Send.
-- Si todos los analisis fallan, el pipeline sigue: synthesis recibe lista vacia
-  y genera un report con explicacion.
-- El Send API garantiza que synthesis solo se ejecuta UNA VEZ tras el fan-in.
+  collect_data (screener + fetch + earnings + news + EDGAR/FINRA + IWM)
+        |  fan-out paralelo (Send por accion)
+        v
+  analyze_stock_fast (TechnicalAgent + SentimentAgent en gpt-6-luna)
+        |  fan-in
+        v
+  select_fundamental (embudo determinista: descarta negativos duros y
+                      pre_score bajo; selecciona top-K para Fundamental)
+        |  fan-out paralelo (Send solo para top-K)
+        v
+  analyze_fundamental (FundamentalAgent en gpt-6.2-sol, reasoning=low)
+        |  fan-in
+        v
+  merge_analyses (recalcula composite + persiste AssetAnalysis 1 vez/ticker)
+        |
+        v
+  synthesis (SynthesisAgent en gpt-6.2-sol, reasoning=medium; input podado)
+        |
+        v
+  critique (hidrata scores + integridad + veto negativos duros ANTES de llamar
+            a CriticAgent en gpt-6.1-terra, reasoning=low)
+        |
+        v
+  risk_mgmt (capa determinista: apply_critique + stop ATR + sizing riesgo fijo)
+        |
+        v
+  generate_report (Markdown + HTML + _synthesis.json + telemetria de coste)
 """
 from __future__ import annotations
 
@@ -30,17 +45,14 @@ from typing import Annotated, TypedDict
 from langgraph.graph import END, StateGraph
 from langgraph.types import Send
 
+from agents.base_agent import COST_TRACKER
 from agents.critic_agent import CriticAgent
 from agents.fundamental_agent import FundamentalAgent
 from agents.sentiment_agent import SentimentAgent
 from agents.synthesis_agent import SynthesisAgent
 from agents.technical_agent import TechnicalAgent
-from analysis.crypto_fundamentals import score_crypto_fundamentals
-from analysis.indicators import (
-    calculate_indicators,
-    crypto_ohlcv_to_dataframe,
-)
 from analysis.followup import build_followup_watch, classify_repeats
+from analysis.indicators import calculate_indicators
 from analysis.report_html import render_html
 from analysis.risk_manager import (
     apply_critique,
@@ -48,28 +60,18 @@ from analysis.risk_manager import (
     compute_sector_exposure,
     enforce_hard_negative_veto,
     enforce_pick_integrity,
+    has_confirmed_hard_negative,
+    hydrate_picks_from_analyses,
 )
-from collectors.crypto_collector import (
-    fetch_crypto_data,
-    fetch_crypto_market_chart,
-    fetch_crypto_ohlcv,
-)
-from collectors.derivatives_collector import fetch_funding_oi
-from collectors.derivatives_collector import reset_cache as reset_derivatives_cache
 from collectors.fundamentals_enricher import enrich_fundamentals
-from collectors.narrative_collector import fetch_category_rotation
-from collectors.narrative_collector import reset_cache as reset_narrative_cache
 from collectors.news_collector import fetch_all_news
-from collectors.onchain_collector import fetch_tvl_signal
-from collectors.onchain_collector import reset_cache as reset_onchain_cache
 from collectors.stock_collector import fetch_benchmark_ohlcv, fetch_stock_data
+from collectors.universe_builder import build_stock_universe
 from screeners.catalyst_screener import (
     find_news_catalysts,
     find_upcoming_earnings,
     merge_catalysts,
 )
-from collectors.universe_builder import build_stock_universe
-from screeners.crypto_screener import screen_crypto
 from screeners.stock_screener import screen_stocks
 from storage.db import (
     AgentRun,
@@ -148,13 +150,7 @@ def _signal_from_score(score) -> str | None:
 
 
 def _agent_score(result) -> float | None:
-    """
-    F6: score real de un agente, o None si el agente FALLO.
-
-    Un agente que devuelve {"_error": ...} (LLM caido / JSON invalido) NO debe
-    colarse como un 5 neutral en el composite. Devolvemos None para que el
-    composite se renormalice sobre los agentes que si respondieron.
-    """
+    """Score real de un agente, o None si el agente fallo (`_error`)."""
     if not isinstance(result, dict) or result.get("_error"):
         return None
     s = result.get("score")
@@ -165,13 +161,7 @@ def _agent_score(result) -> float | None:
 
 
 def _weighted_avg(parts: list[tuple]) -> float | None:
-    """
-    Media ponderada que IGNORA componentes con valor None y renormaliza sobre
-    los pesos restantes. Devuelve None si no queda ningun componente valido.
-
-    `parts` = [(valor, peso), ...]. Con pesos que suman 1.0 y todos los valores
-    presentes, equivale a la suma ponderada de siempre (comportamiento previo).
-    """
+    """Media ponderada que ignora componentes None y renormaliza los pesos."""
     num = 0.0
     wsum = 0.0
     for value, w in parts:
@@ -182,6 +172,55 @@ def _weighted_avg(parts: list[tuple]) -> float | None:
     return (num / wsum) if wsum > 0 else None
 
 
+def select_tickers_for_fundamental(
+    fast_analyses: list[dict],
+    catalysts: dict,
+    funnel_cfg: dict,
+) -> list[str]:
+    """
+    Embudo determinista de 2 etapas (Python puro, $0):
+    Decide que tickers pasan a FundamentalAgent (`gpt-6.2-sol`) tras la fase
+    rapida (`TechnicalAgent` + `SentimentAgent` en `gpt-6-luna`).
+
+    Excluye:
+      - tickers con negativos duros confirmados (van a ser vetados igualmente)
+      - tickers donde la fase rapida fallo o `pre_score < min_pre_score`
+    Ordena por `(pre_score, priority_boost)` DESC y corta en `top_k`.
+    Si `funnel_cfg['enabled']` es False, pasan todos los que no tienen negativo duro.
+    """
+    enabled = bool(funnel_cfg.get("enabled", True))
+    top_k = int(funnel_cfg.get("top_k", 10))
+    min_pre_score = float(funnel_cfg.get("min_pre_score", 4.5))
+
+    candidates: list[tuple[float, int, str]] = []
+    for a in fast_analyses:
+        tk = a.get("ticker")
+        if not tk:
+            continue
+        if has_confirmed_hard_negative(a):
+            logger.info("Fundamental funnel: %s omitido (negativo duro confirmado)", tk)
+            continue
+        pre = a.get("pre_score")
+        if not enabled:
+            candidates.append((float(pre or 0.0), int(catalysts.get(tk, {}).get("priority_boost", 0)), tk))
+            continue
+        if pre is None or float(pre) < min_pre_score:
+            logger.info(
+                "Fundamental funnel: %s omitido (pre_score=%s < %.1f)",
+                tk, pre, min_pre_score,
+            )
+            continue
+        boost = int(catalysts.get(tk, {}).get("priority_boost", 0))
+        candidates.append((float(pre), boost, tk))
+
+    candidates.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    if enabled and top_k > 0:
+        selected = [tk for _, _, tk in candidates[:top_k]]
+    else:
+        selected = [tk for _, _, tk in candidates]
+    return selected
+
+
 # ============================================================
 # Estado del grafo
 # ============================================================
@@ -189,13 +228,14 @@ class PipelineState(TypedDict, total=False):
     run_id: str
     watchlist: dict
     raw_stock_data: dict
-    raw_crypto_data: list
     raw_news: dict
     catalysts: dict                        # {ticker: {earnings, news_keywords, priority_boost}}
-    benchmark_ohlcv: object                # DataFrame del benchmark de equities (SPY/IWM)
-    crypto_benchmark_ohlcv: object         # DataFrame de BTC (benchmark de crypto)
-    narrative: dict                        # B1: rotacion de narrativas/sector (CoinGecko)
-    analyses: Annotated[list, operator.add]
+    benchmark_ohlcv: object                # DataFrame del benchmark de equities (IWM/SPY)
+    stock_weights: dict
+    fast_analyses: Annotated[list, operator.add]
+    fundamental_tickers: list[str]
+    fundamental_analyses: Annotated[list, operator.add]
+    analyses: list
     synthesis_result: dict
     report_path: str
 
@@ -210,30 +250,34 @@ def _load_universe(path: str = "config/universe.yaml") -> dict:
         return yaml.safe_load(f)
 
 
+def _resolve_stock_weights(watchlist: dict, run_id: str) -> dict:
+    """Si hay pesos aprendidos en BD para stocks los usa; si no, usa el YAML."""
+    yaml_stock = watchlist["analysis"]["weights"]
+    stock_w = get_active_weights("stock")
+    stock_active = {k: v for k, v in stock_w.items() if isinstance(v, (int, float))}
+    stock_final = stock_active if stock_w.get("_source", "").startswith("learned") else yaml_stock
+    logger.info(
+        "[%s] Weights -- stock: %s (%s)",
+        run_id, stock_final, stock_w.get("_source", "default"),
+    )
+    return stock_final
+
+
 def collect_data_node(state: PipelineState) -> dict:
     """
-    Pipeline scout:
-      1. SCREENING: filtra el universo a 20-30 finalistas (Python puro)
-      2. FETCH: descarga datos completos solo de los finalistas (no de 150)
-      3. NEWS: noticias del mercado + por ticker finalista + catalizadores
+    Pipeline scout (solo stocks):
+      1. SCREENING: filtra el universo a ~25 finalistas (Python puro)
+      2. FETCH: descarga datos completos solo de los finalistas
+      3. NEWS + CATALYSTS + EDGAR/FINRA + BENCHMARK IWM
     """
-    logger.info("[%s] [SCREENING] Starting small-cap scout...", state["run_id"])
+    logger.info("[%s] [SCREENING] Starting small-cap stock scout...", state["run_id"])
     cfg = state["watchlist"]
-
-    # ---- 1. SCREENING ----
     stock_cfg = cfg.get("stock_screener", {})
-    crypto_cfg = cfg.get("crypto_screener", {})
 
-    # Universo DINAMICO (A1/A2): curado estatico + poblacion EDGAR/finviz.
-    # Degrada al estatico si no hay identidad SEC ni finviz.
     universe = _load_universe()
     static_stock_universe = (universe.get("stocks_usa") or []) + (universe.get("stocks_europe") or [])
     stock_universe = build_stock_universe(static_stock_universe, stock_cfg)
 
-    # Fuente de precios del screening. Con "polygon", el cache local (grouped
-    # daily) permite screenear TODO el universo sin el rate-limit de yfinance;
-    # ademas se refresca de forma incremental antes del screen. El market cap
-    # (que el grouped-daily no trae) se aplica DIFERIDO sobre los finalistas.
     data_source = str(stock_cfg.get("data_source", "yfinance")).lower()
     defer_market_cap = False
     if data_source == "polygon":
@@ -252,9 +296,6 @@ def collect_data_node(state: PipelineState) -> dict:
             )
             data_source = "yfinance"
 
-    # Con market cap diferido, pedimos un pool MAS GRANDE al screener (el filtro
-    # de tamano se aplica luego sobre los finalistas con detalle de yfinance),
-    # para que tras filtrar sigan quedando suficientes small-caps.
     max_cand = int(stock_cfg.get("max_candidates", 25))
     if defer_market_cap:
         mult = int(stock_cfg.get("polygon_prefilter_multiple", 3))
@@ -262,21 +303,16 @@ def collect_data_node(state: PipelineState) -> dict:
     else:
         screen_cfg = stock_cfg
     stock_candidates = screen_stocks(stock_universe, screen_cfg)
-    crypto_candidates = screen_crypto(crypto_cfg)
 
-    # ---- 2. FETCH datos completos de los finalistas ----
     finalist_tickers = [c.ticker for c in stock_candidates]
-    period = cfg.get("analysis", {}).get("period", "6mo")
+    period = cfg.get("analysis", {}).get("period", "1y")
 
     logger.info(
-        "[%s] [FETCH] Loading detail for %d stocks + %d crypto finalists",
-        state["run_id"], len(finalist_tickers), len(crypto_candidates),
+        "[%s] [FETCH] Loading detail for %d stock finalists",
+        state["run_id"], len(finalist_tickers),
     )
     stocks = fetch_stock_data(finalist_tickers, period) if finalist_tickers else {}
 
-    # Market cap DIFERIDO (path polygon): filtra los finalistas al rango small-cap
-    # ahora que fetch_stock_data trajo el market_cap real, y trunca al tope. Se
-    # respeta el orden por momentum del screener (stock_candidates ya viene asc->desc).
     if defer_market_cap and stocks:
         min_mc = stock_cfg.get("min_market_cap", 0)
         max_mc = stock_cfg.get("max_market_cap", float("inf"))
@@ -301,7 +337,6 @@ def collect_data_node(state: PipelineState) -> dict:
         stock_candidates = kept_cands
         finalist_tickers = list(stocks.keys())
 
-    # Enriquecer datos con el resultado del screener (why_passed, momentum_score)
     for cand in stock_candidates:
         if cand.ticker in stocks:
             stocks[cand.ticker]["screener"] = {
@@ -311,32 +346,6 @@ def collect_data_node(state: PipelineState) -> dict:
                 "pct_from_52w_high": cand.pct_from_52w_high,
             }
 
-    # ---- 3. CRYPTO: ya tenemos los datos del screener, falta enriquecer ----
-    # Convertimos CryptoCandidate -> dict estilo CoinGecko para compatibilidad
-    cryptos = []
-    for cc in crypto_candidates:
-        cryptos.append({
-            "id": cc.coin_id,
-            "symbol": cc.symbol.lower(),
-            "name": cc.name,
-            "current_price": cc.price,
-            "market_cap": cc.market_cap,
-            "market_cap_rank": cc.market_cap_rank,
-            "total_volume": cc.volume_24h,
-            "price_change_percentage_24h_in_currency": cc.change_24h,
-            "price_change_percentage_7d_in_currency": cc.change_7d,
-            "price_change_percentage_30d_in_currency": cc.change_30d,
-            "ath_distance_pct": cc.ath_distance_pct,
-            "sparkline_in_7d": {"price": cc.sparkline_7d or []},
-            "screener": {
-                "why_passed": cc.why_passed,
-                "momentum_score": cc.momentum_score,
-            },
-        })
-
-    # ---- 4. CATALYSTS PRELIMINARES (earnings) ----
-    # Hacemos earnings ANTES de pedir noticias para que los tickers con
-    # earnings detectados tengan prioridad en la cuota limitada de NewsAPI.
     catalyst_cfg = cfg.get("catalyst_screener", {})
     earnings: dict[str, dict] = {}
     if catalyst_cfg.get("enabled", True):
@@ -345,9 +354,6 @@ def collect_data_node(state: PipelineState) -> dict:
             days_window=catalyst_cfg.get("earnings_within_days", 7),
         )
 
-    # ---- 5. NEWS ----
-    # Pasamos nombres de empresa (mas senal en queries) y prioritarios
-    # (tickers con catalyst preliminar nunca quedan fuera de la cuota).
     ticker_names = {
         t: stocks[t]["meta"].get("name", t)
         for t in finalist_tickers
@@ -356,14 +362,11 @@ def collect_data_node(state: PipelineState) -> dict:
     news_max_q = int(catalyst_cfg.get("news_max_queries", 12))
     news = fetch_all_news(
         finalist_tickers,
-        [c.coin_id for c in crypto_candidates],
         ticker_names=ticker_names,
-        coin_names={c.coin_id: c.name for c in crypto_candidates},
         priority_tickers=set(earnings.keys()),
         max_ticker_queries=news_max_q,
     )
 
-    # ---- 6. NEWS-BASED CATALYSTS ----
     catalysts: dict[str, dict] = {}
     if catalyst_cfg.get("enabled", True):
         news_cats = find_news_catalysts(
@@ -372,11 +375,6 @@ def collect_data_node(state: PipelineState) -> dict:
         )
         catalysts = merge_catalysts(earnings, news_cats)
 
-    # ---- 6b. ENRIQUECIMIENTO SEC EDGAR + FINRA (A: datos small-cap) ----
-    # Fundamentales fiables (rellena huecos de yfinance via EDGAR companyfacts),
-    # short interest autoritativo (FINRA, sin auth) e insiders Form 4 (codigo P
-    # = compra de conviccion). Insiders solo para la subset con catalyst (parsear
-    # Form 4 es caro). Degrada con elegancia si falta SEC_EDGAR_USER_AGENT.
     insider_cfg = cfg.get("insider", {"enabled": True, "lookback_days": 90})
     if stocks:
         enrich_fundamentals(
@@ -386,29 +384,13 @@ def collect_data_node(state: PipelineState) -> dict:
             insider_lookback_days=insider_cfg.get("lookback_days", 90),
         )
 
-    # ---- 6. BENCHMARK para calcular beta/correlacion ----
-    # fetch_benchmark_ohlcv: solo velas, sin la llamada .info de fundamentales
-    # (el ETF no necesita ratios y .info son varios requests lentos extra).
     bench_ticker = cfg.get("backtesting", {}).get("benchmark", "IWM")
     bench_ohlcv = fetch_benchmark_ohlcv(bench_ticker, period)
-
-    # ---- 6b. BENCHMARK CRYPTO (BTC) para fuerza relativa de alts (F3/A1) ----
-    # En crypto TODO se mide contra BTC, no contra el SPY. Una sola descarga
-    # que comparten todas las alts del fan-out.
-    crypto_bench_ohlcv = None
-    if cryptos:
-        btc_chart = fetch_crypto_market_chart("bitcoin", days=90)
-        if btc_chart and btc_chart.get("prices"):
-            df_btc = crypto_ohlcv_to_dataframe(btc_chart)
-            if not df_btc.empty:
-                crypto_bench_ohlcv = df_btc
-
-    # ---- 6c. NARRATIVA / ROTACION DE SECTOR (B1) ----
-    narrative = fetch_category_rotation()
+    stock_weights = _resolve_stock_weights(cfg, state["run_id"])
 
     logger.info(
-        "[%s] [DONE] %d stocks, %d cryptos, %d news, %d catalysts",
-        state["run_id"], len(stocks), len(cryptos),
+        "[%s] [DONE] %d stocks, %d market news, %d catalysts",
+        state["run_id"], len(stocks),
         len(news.get("market_general", [])), len(catalysts),
     )
 
@@ -416,143 +398,74 @@ def collect_data_node(state: PipelineState) -> dict:
         run = session.query(AgentRun).filter_by(run_id=state["run_id"]).first()
         if run:
             run.n_stocks = len(stocks)
-            run.n_crypto = len(cryptos)
+            run.n_crypto = 0
             run.n_news = len(news.get("market_general", []))
 
     return {
         "raw_stock_data": stocks,
-        "raw_crypto_data": cryptos,
         "raw_news": news,
         "catalysts": catalysts,
         "benchmark_ohlcv": bench_ohlcv,
-        "crypto_benchmark_ohlcv": crypto_bench_ohlcv,
-        "narrative": narrative,
+        "stock_weights": stock_weights,
     }
 
 
-def _resolve_weights(state: PipelineState) -> tuple[dict, dict]:
+def fan_out_fast(state: PipelineState):
     """
-    Decide los pesos a usar: si hay pesos aprendidos en BD para el asset_type,
-    los usa; si no, cae al YAML.
+    Etapa 1 del embudo: fan-out paralelo de Technical + Sentiment (`gpt-6-luna`)
+    sobre todos los finalistas, priorizados por catalyst boost.
     """
-    yaml_stock = state["watchlist"]["analysis"]["weights"]
-    yaml_crypto = state["watchlist"]["analysis"]["weights_crypto"]
-
-    stock_w = get_active_weights("stock")
-    crypto_w = get_active_weights("crypto")
-
-    # Filtra solo claves numericas (descarta _source)
-    stock_active = {k: v for k, v in stock_w.items() if isinstance(v, (int, float))}
-    crypto_active = {k: v for k, v in crypto_w.items() if isinstance(v, (int, float))}
-
-    stock_final = stock_active if stock_w.get("_source", "").startswith("learned") else yaml_stock
-    crypto_final = crypto_active if crypto_w.get("_source", "").startswith("learned") else yaml_crypto
-
-    logger.info(
-        "[%s] Weights -- stock: %s (%s) | crypto: %s (%s)",
-        state["run_id"],
-        stock_final, stock_w.get("_source", "default"),
-        crypto_final, crypto_w.get("_source", "default"),
-    )
-    return stock_final, crypto_final
-
-
-def fan_out_analyses(state: PipelineState) -> list[Send]:
-    """
-    Fan-out: lanza un Send por cada activo. LangGraph los ejecuta en paralelo.
-
-    Ordenamos los Sends por priority_boost del catalyst (DESC). Eso garantiza
-    que los tickers con catalyst real (FDA, M&A, earnings inminentes) entren
-    en la primera oleada de paralelismo (max_concurrency=8 por defecto), y
-    nunca se queden sin LLM por cuello de botella si hay muchas analyses.
-    """
-    sends: list[Send] = []
-    market_news = state["raw_news"]["market_general"]
-    stock_weights, crypto_weights = _resolve_weights(state)
+    stocks = state.get("raw_stock_data") or {}
+    if not stocks:
+        logger.warning("[%s] No stocks to analyze, routing directly to synthesis", state["run_id"])
+        return "synthesis"
 
     catalysts = state.get("catalysts", {})
     benchmark_ohlcv = state.get("benchmark_ohlcv")
+    weights = state["stock_weights"]
+    ticker_news = (state.get("raw_news") or {}).get("ticker_specific", {})
 
-    # Priorizar tickers con catalyst (priority_boost >= 5 -> ya hay senal real)
-    stock_items = list(state["raw_stock_data"].items())
+    stock_items = list(stocks.items())
     stock_items.sort(
         key=lambda kv: -int(catalysts.get(kv[0], {}).get("priority_boost", 0))
     )
 
-    for ticker, data in stock_items:
-        sends.append(
-            Send(
-                "analyze_stock",
-                {
-                    "run_id": state["run_id"],
-                    "ticker": ticker,
-                    "data": data,
-                    "news": state["raw_news"]["ticker_specific"].get(ticker, []),
-                    "market_news": market_news,
-                    "weights": stock_weights,
-                    "catalyst": catalysts.get(ticker, {}),
-                    "benchmark_ohlcv": benchmark_ohlcv,
-                },
-            )
+    sends = [
+        Send(
+            "analyze_stock_fast",
+            {
+                "run_id": state["run_id"],
+                "ticker": ticker,
+                "data": data,
+                "news": ticker_news.get(ticker, []),
+                "weights": weights,
+                "catalyst": catalysts.get(ticker, {}),
+                "benchmark_ohlcv": benchmark_ohlcv,
+            },
         )
-
-    coin_news = state["raw_news"].get("coin_specific", {})
-    crypto_general = state["raw_news"].get("crypto_specific", [])
-    crypto_benchmark_ohlcv = state.get("crypto_benchmark_ohlcv")
-    for coin in state["raw_crypto_data"]:
-        # Noticias propias de la moneda + unos pocos titulares cripto generales
-        # como contexto (antes todas las monedas compartian el mismo feed).
-        per_coin = coin_news.get(coin["id"], []) or []
-        sends.append(
-            Send(
-                "analyze_crypto",
-                {
-                    "run_id": state["run_id"],
-                    "coin": coin,
-                    "news": per_coin + crypto_general[:3],
-                    "weights": crypto_weights,
-                    "crypto_benchmark_ohlcv": crypto_benchmark_ohlcv,
-                },
-            )
-        )
-
-    # Si no hay activos, ir directo a synthesis pasando el state global
-    # (Send recibe state LOCAL, no merge con el global, asi que reenviamos campos)
-    if not sends:
-        logger.warning("[%s] No assets to analyze, skipping fan-out", state["run_id"])
-        return [Send("synthesis", {
-            "run_id":          state["run_id"],
-            "watchlist":       state["watchlist"],
-            "raw_news":        state["raw_news"],
-            "raw_stock_data":  state["raw_stock_data"],
-            "raw_crypto_data": state["raw_crypto_data"],
-            "analyses":        [],
-        })]
-
-    logger.info("[%s] Fanning out %d analyses", state["run_id"], len(sends))
+        for ticker, data in stock_items
+    ]
+    logger.info("[%s] Stage 1 fan-out: %d stocks -> Technical + Sentiment", state["run_id"], len(sends))
     return sends
 
 
-def analyze_stock_node(state: dict) -> dict:
-    """Analisis paralelo de una accion (tres agentes secuenciales por activo)."""
+def analyze_stock_fast_node(state: dict) -> dict:
+    """Fase rapida por accion: indicadores Python + Technical + Sentiment (`gpt-6-luna`)."""
     ticker = state["ticker"]
     data = state["data"]
     weights = state["weights"]
     catalyst = state.get("catalyst") or {}
     benchmark_ohlcv = state.get("benchmark_ohlcv")
 
-    logger.info("Analyzing stock: %s", ticker)
+    logger.info("Fast analysis (Tech+Sent): %s", ticker)
 
-    # Indicadores con benchmark para beta + correlacion
     indicators = calculate_indicators(data["ohlcv"], benchmark_df=benchmark_ohlcv)
     price = indicators.get("price") if indicators else None
 
-    # Inyectar info del screener al indicador para que el LLM la vea
     if indicators and "screener" in data:
         indicators["screener_reasons"] = data["screener"].get("why_passed")
         indicators["screener_momentum_score"] = data["screener"].get("momentum_score")
 
-    # Inyectar catalyst en el dict que ve el SentimentAgent
     catalyst_articles: list[dict] = []
     if catalyst.get("earnings"):
         catalyst_articles.append({
@@ -568,230 +481,192 @@ def analyze_stock_node(state: dict) -> dict:
         })
 
     tech = AGENTS.get_technical().analyze(ticker, indicators or {})
-    fund = AGENTS.get_fundamental().analyze(ticker, data["fundamentals"], data["meta"])
-    # Bug #1: el sentimiento del ticker se alimenta SOLO de contenido propio del
-    # ticker -- las noticias reales del ticker PRIMERO y los stubs de catalyst
-    # despues. Las noticias macro genericas (market_news) se excluyen: diluian la
-    # senal de catalizador hacia neutral y desplazaban los articulos reales dentro
-    # del cap de 15 del agente.
-    sent = AGENTS.get_sentiment().analyze(
-        ticker,
-        state["news"] + catalyst_articles,
-    )
+    sent = AGENTS.get_sentiment().analyze(ticker, state["news"] + catalyst_articles)
 
-    # F6: un agente con _error NO entra como 5 neutral. Renormalizamos el
-    # composite sobre los agentes que respondieron; si TODOS fallan, el activo
-    # se marca como error (no como un pick neutral).
     tech_score = _agent_score(tech)
-    fund_score = _agent_score(fund)
     sent_score = _agent_score(sent)
-
-    composite = _weighted_avg([
+    pre_score = _weighted_avg([
         (tech_score, weights["technical"]),
-        (fund_score, weights["fundamental"]),
         (sent_score, weights["sentiment"]),
     ])
-    all_failed = composite is None
 
-    # La recomendacion final deriva del COMPOSITE (los agentes ponderados),
-    # no solo del tecnico. Fallback al signal tecnico si el composite no mapea.
-    recommendation = (
-        "error" if all_failed
-        else _signal_from_score(composite) or tech.get("signal", "hold")
-    )
-
-    # Confidence agregada: media ponderada (con los pesos del composite) de las
-    # confidences de los agentes QUE RESPONDIERON. Default conservador si un
-    # agente no reporta confidence (tech 0.55, fund 0.60, sent 0.50).
-    conf_w_sent = float(sent.get("confidence") or 0.50)
-    conf_parts: list[tuple] = []
-    if tech_score is not None:
-        conf_parts.append((float(tech.get("confidence") or 0.55), weights["technical"]))
-    if fund_score is not None:
-        conf_parts.append((float(fund.get("confidence") or 0.60), weights["fundamental"]))
-    if sent_score is not None:
-        conf_parts.append((conf_w_sent, weights["sentiment"]))
-    aggregated_conf = _weighted_avg(conf_parts) or 0.0
-    # Bonus si los agentes que respondieron coinciden en signal (alineamiento).
-    # Bug #6: derivar las 3 senales del MISMO mapeo score->signal para comparar en
-    # la misma escala (antes el tecnico aportaba su signal-string cruda del LLM y
-    # fund/sent venian del score: escalas no alineadas que disparaban el bonus de
-    # forma inconsistente y sesgaban la confianza al alza).
-    sigs = [_signal_from_score(tech_score), _signal_from_score(fund_score), _signal_from_score(sent_score)]
-    if len(set(s for s in sigs if s)) == 1 and sigs[0] in ("strong_buy", "buy", "strong_sell", "sell"):
-        aggregated_conf = min(1.0, aggregated_conf + 0.07)
-    aggregated_conf = max(0.0, min(1.0, aggregated_conf))
-
-    analysis = {
-        "ticker":            ticker,
-        "asset_type":        "stock",
-        "name":              data["meta"].get("name", ticker),
-        "sector":            data["meta"].get("sector"),
-        "currency":          data["meta"].get("currency"),
-        # ATR% para el sizing determinista del risk layer (stop = -k*ATR%).
-        "atr_pct_of_price":  (indicators or {}).get("atr_pct_of_price"),
-        "composite_score":   round(composite, 2) if composite is not None else None,
-        "technical_score":   tech.get("score"),
-        "fundamental_score": fund.get("score"),
-        "sentiment_score":   sent.get("score"),
-        "recommendation":    recommendation,
-        "confidence":        round(aggregated_conf, 3),
-        "sentiment_confidence": round(conf_w_sent, 3),
-        "technical_data":    tech,
-        "fundamental_data":  fund,
-        "sentiment_data":    sent,
-        "price":             price,
+    fast_item = {
+        "ticker":           ticker,
+        "asset_type":       "stock",
+        "name":             data["meta"].get("name", ticker),
+        "sector":           data["meta"].get("sector"),
+        "currency":         data["meta"].get("currency"),
+        "atr_pct_of_price": (indicators or {}).get("atr_pct_of_price"),
+        "price":            price,
+        "pre_score":        round(pre_score, 2) if pre_score is not None else None,
+        "technical_score":  tech.get("score"),
+        "sentiment_score":  sent.get("score"),
+        "technical_data":   tech,
+        "sentiment_data":   sent,
     }
-    if all_failed:
-        analysis["_error"] = "all_agents_failed"
+    return {"fast_analyses": [fast_item]}
 
-    save_analysis(state["run_id"], ticker, "stock", analysis, price=price)
 
-    # Alerta si confianza alta y recomendacion fuerte
-    if (
-        analysis["confidence"] >= ALERT_CONFIDENCE_THRESHOLD
-        and analysis["recommendation"] in ("strong_buy", "strong_sell")
-    ):
-        save_alert(
-            state["run_id"],
-            ticker,
-            severity="warning" if analysis["recommendation"] == "strong_sell" else "info",
-            title=f"{ticker}: {analysis['recommendation'].upper()}",
-            message=tech.get("reasoning", "")[:500],
+def select_fundamental_node(state: PipelineState) -> dict:
+    """Selecciona el top-K que justifica llamar a FundamentalAgent (`gpt-6.2-sol`)."""
+    fast_analyses = state.get("fast_analyses") or []
+    catalysts = state.get("catalysts") or {}
+    funnel_cfg = state["watchlist"].get("analysis", {}).get("fundamental_funnel", {}) or {}
+
+    selected = select_tickers_for_fundamental(fast_analyses, catalysts, funnel_cfg)
+    logger.info(
+        "[%s] Stage 2 funnel: %d/%d stocks selected for FundamentalAgent (gpt-6.2-sol): %s",
+        state["run_id"], len(selected), len(fast_analyses), selected,
+    )
+    return {"fundamental_tickers": selected}
+
+
+def fan_out_fundamental(state: PipelineState):
+    """Lanza FundamentalAgent en paralelo SOLO para los tickers seleccionados."""
+    selected = state.get("fundamental_tickers") or []
+    if not selected:
+        return "merge_analyses"
+
+    stocks = state.get("raw_stock_data") or {}
+    sends = [
+        Send(
+            "analyze_fundamental",
+            {
+                "run_id": state["run_id"],
+                "ticker": tk,
+                "data": stocks[tk],
+            },
+        )
+        for tk in selected
+        if tk in stocks
+    ]
+    return sends or "merge_analyses"
+
+
+def analyze_fundamental_node(state: dict) -> dict:
+    """Analisis fundamental (`gpt-6.2-sol`, reasoning=low) solo para el top-K."""
+    ticker = state["ticker"]
+    data = state["data"]
+    logger.info("Fundamental analysis (gpt-6.2-sol): %s", ticker)
+    fund = AGENTS.get_fundamental().analyze(ticker, data["fundamentals"], data["meta"])
+    return {"fundamental_analyses": [{"ticker": ticker, "fundamental_data": fund}]}
+
+
+def merge_analyses_node(state: PipelineState) -> dict:
+    """
+    Combina resultados de la fase rapida y la fase fundamental, calcula el
+    composite/confidence final, persiste AssetAnalysis UNA sola vez por ticker
+    y dispara alertas de alta confianza.
+    """
+    weights = state["stock_weights"]
+    fast_list = state.get("fast_analyses") or []
+    fund_by_ticker = {
+        f["ticker"]: f["fundamental_data"]
+        for f in (state.get("fundamental_analyses") or [])
+        if isinstance(f, dict) and f.get("ticker")
+    }
+
+    final_analyses: list[dict] = []
+    for item in fast_list:
+        ticker = item["ticker"]
+        tech = item.get("technical_data") or {}
+        sent = item.get("sentiment_data") or {}
+        fund = fund_by_ticker.get(ticker) or {"_skipped": "filtered_by_two_stage_funnel"}
+
+        tech_score = _agent_score(tech)
+        fund_score = _agent_score(fund) if not fund.get("_skipped") else None
+        sent_score = _agent_score(sent)
+
+        composite = _weighted_avg([
+            (tech_score, weights["technical"]),
+            (fund_score, weights["fundamental"]),
+            (sent_score, weights["sentiment"]),
+        ])
+        all_failed = composite is None
+
+        recommendation = (
+            "error" if all_failed
+            else _signal_from_score(composite) or tech.get("signal", "hold")
         )
 
-    return {"analyses": [analysis]}
+        conf_w_sent = float(sent.get("confidence") or 0.50)
+        conf_parts: list[tuple] = []
+        if tech_score is not None:
+            conf_parts.append((float(tech.get("confidence") or 0.55), weights["technical"]))
+        if fund_score is not None:
+            conf_parts.append((float(fund.get("confidence") or 0.60), weights["fundamental"]))
+        if sent_score is not None:
+            conf_parts.append((conf_w_sent, weights["sentiment"]))
+        aggregated_conf = _weighted_avg(conf_parts) or 0.0
 
+        sigs = [
+            _signal_from_score(tech_score),
+            _signal_from_score(fund_score),
+            _signal_from_score(sent_score),
+        ]
+        active_sigs = [s for s in sigs if s]
+        if len(active_sigs) >= 2 and len(set(active_sigs)) == 1 and active_sigs[0] in (
+            "strong_buy", "buy", "strong_sell", "sell",
+        ):
+            aggregated_conf = min(1.0, aggregated_conf + 0.07)
+        aggregated_conf = max(0.0, min(1.0, aggregated_conf))
 
-def analyze_crypto_node(state: dict) -> dict:
-    """
-    Analisis paralelo de una crypto. Tres componentes:
-      - Tecnico (LLM)        : indicadores + fuerza relativa vs BTC + derivados.
-      - Fundamental (Python) : tokenomics deterministico (TVL + dilucion).
-      - Sentimiento (LLM)    : catalizadores/narrativa cripto.
-    """
-    coin = state["coin"]
-    coin_id = coin["id"]
-    weights = state["weights"]
-    btc_ohlcv = state.get("crypto_benchmark_ohlcv")
+        analysis = {
+            "ticker":               ticker,
+            "asset_type":           "stock",
+            "name":                 item.get("name", ticker),
+            "sector":               item.get("sector"),
+            "currency":             item.get("currency"),
+            "atr_pct_of_price":     item.get("atr_pct_of_price"),
+            "composite_score":      round(composite, 2) if composite is not None else None,
+            "technical_score":      tech.get("score"),
+            "fundamental_score":    fund.get("score") if not fund.get("_skipped") else None,
+            "sentiment_score":      sent.get("score"),
+            "recommendation":       recommendation,
+            "confidence":           round(aggregated_conf, 3),
+            "sentiment_confidence": round(conf_w_sent, 3),
+            "technical_data":       tech,
+            "fundamental_data":     fund,
+            "sentiment_data":       sent,
+            "price":                item.get("price"),
+        }
+        if all_failed:
+            analysis["_error"] = "all_agents_failed"
 
-    logger.info("Analyzing crypto: %s", coin_id)
+        save_analysis(state["run_id"], ticker, "stock", analysis, price=item.get("price"))
 
-    # Preferimos /market_chart (con volumen) sobre /ohlc para tener volume_z_score,
-    # OBV y VWAP utilizables. Si market_chart falla por rate-limit o auth, caemos
-    # al endpoint /ohlc legacy (sin volumen pero cubre indicadores de precio).
-    chart = fetch_crypto_market_chart(coin_id, days=90)
-    if chart and chart.get("prices"):
-        df = crypto_ohlcv_to_dataframe(chart)
-    else:
-        ohlcv_raw = fetch_crypto_ohlcv(coin_id, days=90)
-        df = crypto_ohlcv_to_dataframe(ohlcv_raw)
+        if (
+            analysis["confidence"] >= ALERT_CONFIDENCE_THRESHOLD
+            and analysis["recommendation"] in ("strong_buy", "strong_sell")
+        ):
+            save_alert(
+                state["run_id"],
+                ticker,
+                severity="warning" if analysis["recommendation"] == "strong_sell" else "info",
+                title=f"{ticker}: {analysis['recommendation'].upper()}",
+                message=tech.get("reasoning", "")[:500],
+            )
 
-    # F3+A1: BTC como benchmark -> beta_vs_btc / corr_vs_btc / rel_strength_vs_btc_pct.
-    indicators = (
-        calculate_indicators(df, benchmark_df=btc_ohlcv, benchmark_label="btc")
-        if not df.empty else {}
-    )
+        final_analyses.append(analysis)
 
-    # Enriquecer con metricas de CoinGecko
-    if indicators:
-        indicators["price_change_24h"] = coin.get("price_change_percentage_24h_in_currency")
-        indicators["price_change_7d"]  = coin.get("price_change_percentage_7d_in_currency")
-        indicators["price_change_30d"] = coin.get("price_change_percentage_30d_in_currency")
-        indicators["ath_distance_pct"] = coin.get("ath_distance_pct")
-        indicators["market_cap_rank"]  = coin.get("market_cap_rank")
-        indicators["total_volume"]     = coin.get("total_volume")
-
-        # A2: funding rate + open interest (perp USDT via ccxt; degrada si falta).
-        deriv = fetch_funding_oi(coin.get("symbol", ""))
-        if deriv.get("perp_available"):
-            indicators["funding_rate"]                 = deriv.get("funding_rate")
-            indicators["funding_rate_annualized_pct"]  = deriv.get("funding_rate_annualized_pct")
-            indicators["open_interest_usd"]            = deriv.get("open_interest_usd")
-            indicators["positioning_signal"]           = deriv.get("positioning_signal")
-
-    # A3+A5: fundamental crypto DETERMINISTICO (TVL momentum + valoracion + dilucion).
-    # Reemplaza la antigua constante `fund_score = 5` por una senal real.
-    tvl_signal = fetch_tvl_signal(coin_id)
-    fund = score_crypto_fundamentals(coin, tvl_signal)
-
-    tech = AGENTS.get_technical().analyze(coin_id, indicators or {}, asset_type="crypto")
-    sent = AGENTS.get_sentiment().analyze(coin_id, state["news"], asset_type="crypto")
-
-    # F2 + F6: el fundamental crypto ahora lleva senal real, asi que entra al
-    # composite ponderado como en equities (no mas hack del 5 plano). Los agentes
-    # LLM que fallan (_error) se renormalizan fuera del composite.
-    tech_score = _agent_score(tech)
-    sent_score = _agent_score(sent)
-    fund_score = fund.get("score")  # deterministico, siempre presente
-
-    composite = _weighted_avg([
-        (tech_score, weights["technical"]),
-        (fund_score, weights["fundamental"]),
-        (sent_score, weights["sentiment"]),
-    ])
-    all_failed = composite is None
-
-    recommendation = (
-        "error" if all_failed
-        else _signal_from_score(composite) or tech.get("signal", "hold")
-    )
-
-    # Confidence agregada sobre los componentes con senal.
-    conf_w_sent = float(sent.get("confidence") or 0.50)
-    conf_parts: list[tuple] = [(float(fund.get("confidence") or 0.50), weights["fundamental"])]
-    if tech_score is not None:
-        conf_parts.append((float(tech.get("confidence") or 0.55), weights["technical"]))
-    if sent_score is not None:
-        conf_parts.append((conf_w_sent, weights["sentiment"]))
-    aggregated_conf = _weighted_avg(conf_parts) or 0.0
-    # Bug #6: misma correccion que en equities -- alineamiento derivado del score.
-    sigs = [_signal_from_score(tech_score), _signal_from_score(sent_score), _signal_from_score(fund_score)]
-    if len(set(s for s in sigs if s)) == 1 and sigs[0] in ("strong_buy", "buy", "strong_sell", "sell"):
-        aggregated_conf = min(1.0, aggregated_conf + 0.07)
-    aggregated_conf = max(0.0, min(1.0, aggregated_conf))
-
-    price = coin.get("current_price")
-    analysis = {
-        "ticker":            coin_id,
-        "asset_type":        "crypto",
-        "name":              coin.get("name", coin_id),
-        # ATR% para el sizing determinista del risk layer (stop = -k*ATR%).
-        "atr_pct_of_price":  (indicators or {}).get("atr_pct_of_price"),
-        "composite_score":   round(composite, 2) if composite is not None else None,
-        "technical_score":   tech.get("score"),
-        "fundamental_score": fund_score,
-        "sentiment_score":   sent.get("score"),
-        "recommendation":    recommendation,
-        "confidence":        round(aggregated_conf, 3),
-        "sentiment_confidence": round(conf_w_sent, 3),
-        "technical_data":    tech,
-        "fundamental_data":  fund,
-        "sentiment_data":    sent,
-        "price":             price,
-    }
-    if all_failed:
-        analysis["_error"] = "all_agents_failed"
-
-    save_analysis(state["run_id"], coin_id, "crypto", analysis, price=price)
-    return {"analyses": [analysis]}
+    return {"analyses": final_analyses}
 
 
 def synthesis_node(state: PipelineState) -> dict:
-    logger.info(
-        "[%s] Synthesizing %d analyses with the synthesis agent...",
-        state["run_id"],
-        len(state.get("analyses", [])),
-    )
+    analyses = state.get("analyses") or []
+    analysis_cfg = state["watchlist"].get("analysis", {})
+    top_n = int(analysis_cfg.get("top_n_results", 10))
+    max_assets = int(analysis_cfg.get("synthesis_max_assets", 15))
+    market_news = (state.get("raw_news") or {}).get("market_general", [])
 
-    analyses = state.get("analyses", [])
-    top_n = state["watchlist"]["analysis"].get("top_n_results", 10)
-    market_news = state.get("raw_news", {}).get("market_general", [])
-    narrative_summary = (state.get("narrative") or {}).get("summary", "")
+    logger.info(
+        "[%s] Synthesizing %d analyses (cap=%d) with synthesis-agent...",
+        state["run_id"], len(analyses), max_assets,
+    )
 
     if not analyses:
         result = {
-            "market_context": "No se pudo recopilar ningun activo en este run.",
+            "market_context": "No se pudo recopilar ninguna accion en este run.",
             "top_picks": [],
             "assets_to_avoid": [],
             "avoid_reasoning": "",
@@ -801,36 +676,53 @@ def synthesis_node(state: PipelineState) -> dict:
         return {"synthesis_result": result}
 
     result = AGENTS.get_synthesis().synthesize(
-        analyses, market_news, top_n=top_n, narrative_context=narrative_summary,
+        analyses, market_news, top_n=top_n, max_assets=max_assets,
     )
-
-    # La persistencia de top_picks se hace en risk_mgmt_node (Block C), DESPUES de
-    # validar/ajustar los numeros: asi el TopPick que alimenta al backtester refleja
-    # los stops/targets/sizing ya saneados, no la propuesta cruda del LLM.
     return {"synthesis_result": result}
 
 
 def critique_node(state: PipelineState) -> dict:
     """
-    Pre-mortem adversarial (produccion 2026-07): un modelo de OTRA familia
-    revisa el top provisional de synthesis y emite keep|trim|veto por pick.
-    Los veredictos se guardan en synthesis_result['_critique'] y los aplica
-    DETERMINISTICAMENTE risk_mgmt_node (solo pueden degradar).
-    Si el critico falla, el pipeline sigue sin critica (degradacion elegante).
+    Pre-critique gate determinista + pre-mortem adversarial:
+      1. Hidrata scores deterministas que SynthesisAgent ya no repite.
+      2. Ejecuta `enforce_pick_integrity` y `enforce_hard_negative_veto` ANTES
+         de llamar al LLM critico (ahorra tokens al no auditar picks ya vetados).
+      3. Llama a `CriticAgent` (`gpt-6.1-terra`, reasoning=low) solo sobre los
+         picks que sobrevivieron.
     """
-    result = state.get("synthesis_result", {})
+    result = state.get("synthesis_result") or {}
     picks = result.get("top_picks") or []
+    if not picks:
+        return {"synthesis_result": result}
+
+    analyses = state.get("analyses") or []
+    risk_cfg = state["watchlist"].get("risk", {}) or {}
     crit_cfg = state["watchlist"].get("analysis", {}).get("critique", {}) or {}
+
+    # Conservar propuesta cruda del LLM para trazabilidad
+    result.setdefault("_top_picks_raw_llm", copy.deepcopy(picks))
+
+    # Hidratar campos deterministas + vetar ANTES del critico LLM
+    hydrate_picks_from_analyses(picks, analyses)
+    picks, integrity_adj = enforce_pick_integrity(picks, analyses)
+    veto_adj: list[str] = []
+    if risk_cfg.get("hard_negative_veto", True):
+        picks, veto_adj = enforce_hard_negative_veto(picks, analyses)
+
+    result["top_picks"] = picks
+    result["_pre_critique_adjustments"] = integrity_adj + veto_adj
+    result["_pre_critique_done"] = True
+
     if not picks or not crit_cfg.get("enabled", True):
         return {"synthesis_result": result}
 
-    analyses = state.get("analyses", [])
     by_ticker = {a.get("ticker"): a for a in analyses}
-    pick_analyses = [by_ticker[p["ticker"]] for p in picks
-                     if p.get("ticker") in by_ticker]
+    pick_analyses = [
+        by_ticker[p["ticker"]] for p in picks if p.get("ticker") in by_ticker
+    ]
 
     logger.info(
-        "[%s] Critique: pre-mortem de %d picks con critic-agent...",
+        "[%s] Critique: pre-mortem de %d picks post-veto con critic-agent...",
         state["run_id"], len(picks),
     )
     verdicts = AGENTS.get_critic().review(picks, pick_analyses)
@@ -845,19 +737,19 @@ def critique_node(state: PipelineState) -> dict:
         return {"synthesis_result": result}
 
     result["_critique"] = verdicts
-    n_veto = sum(1 for v in verdicts.get("verdicts", [])
-                 if str(v.get("verdict", "")).lower() == "veto")
-    n_trim = sum(1 for v in verdicts.get("verdicts", [])
-                 if str(v.get("verdict", "")).lower() == "trim")
+    n_veto = sum(
+        1 for v in verdicts.get("verdicts", [])
+        if str(v.get("verdict", "")).lower() == "veto"
+    )
+    n_trim = sum(
+        1 for v in verdicts.get("verdicts", [])
+        if str(v.get("verdict", "")).lower() == "trim"
+    )
     logger.info(
         "[%s] Critique: %d veredictos (%d veto, %d trim)",
         state["run_id"], len(verdicts.get("verdicts", [])), n_veto, n_trim,
     )
 
-    # Scorecard (Fase 1): persistir los veredictos para poder medir el
-    # hit-rate del critico contra shadow_results (¿los vetados rinden peor?).
-    # El ticker se canonicaliza al del analysis (el LLM puede alterar mayus/
-    # minus en ids de crypto y romperia el join del scorecard).
     try:
         canonical = {str(t).upper(): t for t in by_ticker}
         with get_session() as session:
@@ -881,57 +773,51 @@ def critique_node(state: PipelineState) -> dict:
 
 def risk_mgmt_node(state: PipelineState) -> dict:
     """
-    Block C: capa de gestion de riesgo DETERMINISTA (sin LLM).
-
-    Toma los top_picks de Opus, los valida/ajusta contra reglas duras de portafolio
-    (stops, targets, sizing, asimetria, caps sectorial y bruto) y SOLO ENTONCES los
-    persiste como TopPick. Asi el backtester y el informe usan numeros ya saneados.
+    Capa de gestion de riesgo DETERMINISTA (Python puro, sin LLM):
+    aplica veredictos del critico, stops por ATR, sizing por riesgo fijo,
+    asimetria minima y caps sectorial/bruto; luego persiste TopPick.
     """
-    result = state.get("synthesis_result", {})
+    result = state.get("synthesis_result") or {}
     picks = result.get("top_picks") or []
+    pre_adj = list(result.pop("_pre_critique_adjustments", []))
+    pre_done = bool(result.pop("_pre_critique_done", False))
+
     if not picks:
+        if pre_adj:
+            result["risk_adjustments"] = pre_adj
         return {"synthesis_result": result}
 
-    analyses = state.get("analyses", [])
+    analyses = state.get("analyses") or []
     price_map  = {a["ticker"]: a.get("price") for a in analyses}
-    type_map   = {a["ticker"]: a.get("asset_type") for a in analyses}
     sector_map = {a["ticker"]: a.get("sector") for a in analyses}
-    risk_cfg = state["watchlist"].get("risk", {})
+    risk_cfg = state["watchlist"].get("risk", {}) or {}
 
-    # Trazabilidad: conservar la propuesta CRUDA de Opus antes de cualquier
-    # ajuste determinista (se persiste junto al informe en generate_report).
-    result["_top_picks_raw_llm"] = copy.deepcopy(picks)
+    if not pre_done:
+        result.setdefault("_top_picks_raw_llm", copy.deepcopy(picks))
+        hydrate_picks_from_analyses(picks, analyses)
+        picks, integrity_adj = enforce_pick_integrity(picks, analyses)
+        veto_adj: list[str] = []
+        if risk_cfg.get("hard_negative_veto", True):
+            picks, veto_adj = enforce_hard_negative_veto(picks, analyses)
+        pre_adj = integrity_adj + veto_adj
 
-    # Gate de integridad determinista: descarta tickers alucinados/_error/
-    # composite < 5 y restaura el composite calculado por el pipeline.
-    picks, integrity_adj = enforce_pick_integrity(picks, analyses)
-
-    # Veto determinista por catalizadores negativos duros CONFIRMADOS
-    # (dilucion, going concern, SEC investigation, hack...). Solo quita.
-    veto_adj: list[str] = []
-    if risk_cfg.get("hard_negative_veto", True):
-        picks, veto_adj = enforce_hard_negative_veto(picks, analyses)
-
-    # Veredictos del critico adversarial (critique_node): veto -> fuera,
-    # trim -> el sizing reduce por trim_factor. Solo pueden degradar.
     crit = result.get("_critique") or {}
     crit_adj: list[str] = []
     if isinstance(crit, dict) and crit.get("verdicts"):
         picks, crit_adj = apply_critique(picks, crit["verdicts"])
 
-    # Sizing determinista: stop anclado a ATR + riesgo fijo por operacion.
     atr_map = {a["ticker"]: a.get("atr_pct_of_price") for a in analyses}
     kept, adjustments = apply_risk_management(picks, sector_map, risk_cfg, atr_map=atr_map)
-    adjustments = integrity_adj + veto_adj + crit_adj + adjustments
+    all_adjustments = pre_adj + crit_adj + adjustments
     result["top_picks"] = kept
     result["sector_exposure"] = compute_sector_exposure(kept, sector_map)
-    if adjustments:
-        result["risk_adjustments"] = adjustments
+    if all_adjustments:
+        result["risk_adjustments"] = all_adjustments
         logger.info(
             "[%s] Risk layer: %d picks tras validacion (%d ajustes).",
-            state["run_id"], len(kept), len(adjustments),
+            state["run_id"], len(kept), len(all_adjustments),
         )
-        for adj in adjustments:
+        for adj in all_adjustments:
             logger.info("[%s]   risk-adj: %s", state["run_id"], adj)
 
     def _to_float(x):
@@ -944,9 +830,6 @@ def risk_mgmt_node(state: PipelineState) -> dict:
         for pick in kept:
             ticker = pick["ticker"]
             entry = _to_float(price_map.get(ticker))
-            # Sin precio de entrada valido no se puede backtestear el pick
-            # (provocaria divisiones por cero / returns absurdos que
-            # contaminan el auto-reweighting). Lo saltamos y avisamos.
             if not entry or entry <= 0:
                 logger.warning(
                     "[%s] Top pick %s sin precio de entrada valido (%s); se omite del guardado",
@@ -958,7 +841,6 @@ def risk_mgmt_node(state: PipelineState) -> dict:
             target_price = entry * (1 + target_pct / 100) if entry and target_pct else None
             stop_loss = entry * (1 + stop_pct / 100) if entry and stop_pct else None
 
-            # Construir reasoning incluyendo position size, asymmetry y setup
             rationale_parts = [
                 pick.get("thesis", ""),
                 pick.get("entry_rationale", ""),
@@ -972,7 +854,7 @@ def risk_mgmt_node(state: PipelineState) -> dict:
                 TopPick(
                     run_id=state["run_id"],
                     ticker=ticker,
-                    asset_type=type_map.get(ticker, "stock"),
+                    asset_type="stock",
                     rank=pick.get("rank", 0),
                     composite_score=pick.get("composite_score"),
                     confidence=pick.get("confidence"),
@@ -984,8 +866,7 @@ def risk_mgmt_node(state: PipelineState) -> dict:
                 )
             )
 
-            # Alerta si confidence muy alta
-            if pick.get("confidence", 0) >= ALERT_CONFIDENCE_THRESHOLD:
+            if (pick.get("confidence") or 0) >= ALERT_CONFIDENCE_THRESHOLD:
                 save_alert(
                     state["run_id"],
                     ticker,
@@ -997,7 +878,6 @@ def risk_mgmt_node(state: PipelineState) -> dict:
     return {"synthesis_result": result}
 
 
-# Etiquetas legibles para el informe (Ajuste 2: output user-friendly).
 _REC_ES = {
     "strong_buy": "COMPRA FUERTE", "buy": "COMPRA", "hold": "MANTENER",
     "sell": "VENTA", "strong_sell": "VENTA FUERTE", "error": "ERROR",
@@ -1005,7 +885,6 @@ _REC_ES = {
 
 
 def _semaforo(score) -> str:
-    """Emoji semaforo segun el composite (0-10)."""
     try:
         s = float(score)
     except (TypeError, ValueError):
@@ -1014,26 +893,25 @@ def _semaforo(score) -> str:
 
 
 def generate_report_node(state: PipelineState) -> dict:
-    """Genera el informe en Markdown (legible) y en HTML visual (Ajuste 2)."""
+    """Genera el informe en Markdown, HTML visual y JSON de sintesis + telemetria."""
     report_dir = os.getenv("REPORTS_DIR", "outputs/reports")
     os.makedirs(report_dir, exist_ok=True)
 
     date_str = datetime.now().strftime("%Y-%m-%d_%H%M")
     report_path = os.path.join(report_dir, f"{date_str}_analysis.md")
 
-    synthesis = state.get("synthesis_result", {})
+    synthesis = state.get("synthesis_result") or {}
     picks = synthesis.get("top_picks", [])
 
-    # Veredictos del critico por ticker (para mostrarlos junto a cada pick).
+    # Adjuntar telemetria de coste LLM del run
+    cost_summary = COST_TRACKER.summary()
+    synthesis["_cost_summary"] = cost_summary
+
     critic_by_ticker: dict = {}
     for v in ((synthesis.get("_critique") or {}).get("verdicts") or []):
         if isinstance(v, dict) and v.get("ticker"):
             critic_by_ticker[str(v["ticker"]).upper()] = v
 
-    # Seguimiento entre runs (etiquetar, NO suprimir): un ticker ya senalado
-    # recientemente no se re-presenta como "nueva idea" (evita duplicar compra
-    # por inercia), y los picks previos que hoy no repiten se listan con su
-    # estado actual (senal de mantenimiento/salida para posiciones abiertas).
     followup_cfg = state["watchlist"].get("analysis", {}).get("followup", {}) or {}
     if followup_cfg.get("enabled", True):
         lookback = int(followup_cfg.get("lookback_days", 14))
@@ -1049,11 +927,13 @@ def generate_report_node(state: PipelineState) -> dict:
             )
 
     lines: list[str] = [
-        f"# Informe del scout small-cap -- {datetime.now().strftime('%d/%m/%Y %H:%M')}",
+        f"# Informe del scout small-cap (stocks) -- {datetime.now().strftime('%d/%m/%Y %H:%M')}",
         "",
         f"**Régimen de mercado:** {synthesis.get('macro_regime', 'N/A')} | "
         f"**Ideas seleccionadas:** {len(picks)} | "
-        f"**Activos analizados:** {len(state.get('analyses', []))}",
+        f"**Acciones analizadas:** {len(state.get('analyses', []))} | "
+        f"**Coste LLM:** ${cost_summary.get('estimated_cost_usd', 0.0):.4f} "
+        f"({cost_summary.get('llm_calls', 0)} llamadas)",
         "",
         "> **Cómo leer esto.** Cada idea trae un **Composite** (0-10, calidad global), "
         "una **Asimetría** (cuánto ganas por unidad arriesgada; buscamos ≥2,5:1), un "
@@ -1096,7 +976,7 @@ def generate_report_node(state: PipelineState) -> dict:
                 "",
             ]
         block += [
-            f"| Composite | Confianza | Asimetría | Tamaño | Horizonte | Setup |",
+            "| Composite | Confianza | Asimetría | Tamaño | Horizonte | Setup |",
             "|---|---|---|---|---|---|",
             f"| **{comp_str}/10** | {conf_pct}% | {asymmetry}:1 | {position}% | "
             f"{pick.get('time_horizon', 'N/A')} | {setup} |",
@@ -1162,14 +1042,12 @@ def generate_report_node(state: PipelineState) -> dict:
             )
         lines.append("")
 
-    # Resumen de exposicion sectorial
     if synthesis.get("sector_exposure"):
         lines += ["## Exposición por sector", ""]
         for sector, pct in synthesis["sector_exposure"].items():
             lines.append(f"- {sector}: {pct}%")
         lines.append("")
 
-    # Ajustes aplicados por la capa de gestion de riesgo (Block C)
     if synthesis.get("risk_adjustments"):
         lines += [
             "## Ajustes automáticos de riesgo",
@@ -1197,6 +1075,32 @@ def generate_report_node(state: PipelineState) -> dict:
         "",
         synthesis.get("portfolio_note", ""),
         "",
+    ]
+
+    if cost_summary.get("by_agent"):
+        lines += [
+            "## Telemetría de uso y coste LLM",
+            "",
+            "| Agente | Llamadas | Input tok | Cached tok | Output tok | Reasoning tok | Coste USD |",
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+        for ag_name, stats in cost_summary["by_agent"].items():
+            lines.append(
+                f"| {ag_name} | {stats['calls']} | {stats['input_tokens']:,} "
+                f"| {stats['cached_tokens']:,} | {stats['output_tokens']:,} "
+                f"| {stats['reasoning_tokens']:,} | ${stats['cost_usd']:.4f} |"
+            )
+        lines.append(
+            f"| **TOTAL** | **{cost_summary['llm_calls']}** "
+            f"| **{cost_summary['input_tokens']:,}** "
+            f"| **{cost_summary['cached_tokens']:,}** "
+            f"| **{cost_summary['output_tokens']:,}** "
+            f"| **{cost_summary['reasoning_tokens']:,}** "
+            f"| **${cost_summary['estimated_cost_usd']:.4f}** |"
+        )
+        lines.append("")
+
+    lines += [
         "---",
         "_Generado automáticamente. No es asesoramiento financiero. "
         "Glosario: [GLOSARIO.md](../../GLOSARIO.md)._",
@@ -1205,8 +1109,6 @@ def generate_report_node(state: PipelineState) -> dict:
     with open(report_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
 
-    # Informe HTML visual (mismo contenido, formato tarjetas). No debe romper el
-    # run si falla: el .md es el canonico.
     html_path = report_path[:-3] + ".html"
     try:
         with open(html_path, "w", encoding="utf-8") as f:
@@ -1214,12 +1116,11 @@ def generate_report_node(state: PipelineState) -> dict:
     except Exception as exc:
         logger.warning("[%s] No se pudo generar el informe HTML: %s", state["run_id"], exc)
 
-    # Trazabilidad: volcado completo de la sintesis (propuesta cruda del LLM en
-    # _top_picks_raw_llm + picks finales tras el risk gate + ajustes aplicados).
-    # Sin esto, la decision de Opus no quedaba registrada en ninguna parte y el
-    # informe era inauditables a posteriori.
-    synthesis_json_path = report_path[:-3] + "_synthesis.json" \
-        if report_path.endswith(".md") else report_path + "_synthesis.json"
+    synthesis_json_path = (
+        report_path[:-3] + "_synthesis.json"
+        if report_path.endswith(".md")
+        else report_path + "_synthesis.json"
+    )
     try:
         with open(synthesis_json_path, "w", encoding="utf-8") as f:
             json.dump(
@@ -1240,8 +1141,10 @@ def build_pipeline():
     graph = StateGraph(PipelineState)
 
     graph.add_node("collect_data", collect_data_node)
-    graph.add_node("analyze_stock", analyze_stock_node)
-    graph.add_node("analyze_crypto", analyze_crypto_node)
+    graph.add_node("analyze_stock_fast", analyze_stock_fast_node)
+    graph.add_node("select_fundamental", select_fundamental_node)
+    graph.add_node("analyze_fundamental", analyze_fundamental_node)
+    graph.add_node("merge_analyses", merge_analyses_node)
     graph.add_node("synthesis", synthesis_node)
     graph.add_node("critique", critique_node)
     graph.add_node("risk_mgmt", risk_mgmt_node)
@@ -1249,19 +1152,24 @@ def build_pipeline():
 
     graph.set_entry_point("collect_data")
 
-    # Fan-out paralelo: send.py decide a cuantos analyze_* enviar
+    # Etapa 1: fan-out paralelo de Technical + Sentiment sobre todos los stocks
     graph.add_conditional_edges(
         "collect_data",
-        fan_out_analyses,
-        ["analyze_stock", "analyze_crypto", "synthesis"],
+        fan_out_fast,
+        ["analyze_stock_fast", "synthesis"],
     )
+    graph.add_edge("analyze_stock_fast", "select_fundamental")
 
-    # Convergencia: ambos tipos van a synthesis (LangGraph deduplica)
-    graph.add_edge("analyze_stock", "synthesis")
-    graph.add_edge("analyze_crypto", "synthesis")
-    # Pre-mortem adversarial (otra familia de modelos) sobre el top provisional.
+    # Etapa 2: fan-out paralelo de Fundamental solo sobre top-K del embudo
+    graph.add_conditional_edges(
+        "select_fundamental",
+        fan_out_fundamental,
+        ["analyze_fundamental", "merge_analyses"],
+    )
+    graph.add_edge("analyze_fundamental", "merge_analyses")
+
+    graph.add_edge("merge_analyses", "synthesis")
     graph.add_edge("synthesis", "critique")
-    # Block C: gate de riesgo determinista entre la critica y el informe.
     graph.add_edge("critique", "risk_mgmt")
     graph.add_edge("risk_mgmt", "generate_report")
     graph.add_edge("generate_report", END)
@@ -1272,32 +1180,40 @@ def build_pipeline():
 # ============================================================
 # Entrypoint
 # ============================================================
+def _persist_run_costs(run_id: str, cost_summary: dict) -> None:
+    with get_session() as session:
+        run = session.query(AgentRun).filter_by(run_id=run_id).first()
+        if run:
+            run.llm_calls = cost_summary.get("llm_calls", 0)
+            run.input_tokens = cost_summary.get("input_tokens", 0)
+            run.cached_tokens = cost_summary.get("cached_tokens", 0)
+            run.output_tokens = cost_summary.get("output_tokens", 0)
+            run.reasoning_tokens = cost_summary.get("reasoning_tokens", 0)
+            run.estimated_cost_usd = cost_summary.get("estimated_cost_usd", 0.0)
+            run.cost_breakdown_json = json.dumps(cost_summary, ensure_ascii=False)
+
+
 def run_pipeline(watchlist: dict) -> str:
-    """Ejecuta el pipeline completo y devuelve la ruta del informe."""
+    """Ejecuta el pipeline completo (solo stocks) y devuelve la ruta del informe."""
     init_db()
+    COST_TRACKER.reset()
 
     run_id = str(uuid.uuid4())
     logger.info("Starting pipeline run: %s", run_id)
     start = datetime.utcnow()
-
-    # Los collectors de funding/TVL/narrativa cachean por PROCESO. En modo
-    # scheduler el proceso vive dias: sin este reset, cada run posterior al
-    # primero consumiria datos del dia anterior como si fueran frescos.
-    reset_derivatives_cache()
-    reset_onchain_cache()
-    reset_narrative_cache()
 
     with get_session() as session:
         session.add(AgentRun(run_id=run_id, status="running"))
 
     try:
         pipeline = build_pipeline()
-        # Configurable: paralelismo del LangGraph runtime
         max_parallel = int(os.getenv("MAX_PARALLEL_ANALYSES", "8"))
         result = pipeline.invoke(
             {
                 "run_id": run_id,
                 "watchlist": watchlist,
+                "fast_analyses": [],
+                "fundamental_analyses": [],
                 "analyses": [],
             },
             config={"recursion_limit": 50, "max_concurrency": max_parallel},
@@ -1305,6 +1221,7 @@ def run_pipeline(watchlist: dict) -> str:
 
         duration = (datetime.utcnow() - start).total_seconds()
         report_path = result.get("report_path", "")
+        cost_summary = COST_TRACKER.summary()
 
         with get_session() as session:
             run = session.query(AgentRun).filter_by(run_id=run_id).first()
@@ -1313,12 +1230,20 @@ def run_pipeline(watchlist: dict) -> str:
                 run.finished_at = datetime.utcnow()
                 run.duration_s = duration
                 run.report_path = report_path
+        _persist_run_costs(run_id, cost_summary)
 
-        logger.info("Pipeline completed in %.1fs -> %s", duration, report_path)
+        logger.info(
+            "Pipeline completed in %.1fs | LLM: %d calls, $%.4f -> %s",
+            duration,
+            cost_summary.get("llm_calls", 0),
+            cost_summary.get("estimated_cost_usd", 0.0),
+            report_path,
+        )
         return report_path
 
     except Exception as exc:
         logger.exception("Pipeline failed: %s", exc)
+        cost_summary = COST_TRACKER.summary()
         with get_session() as session:
             run = session.query(AgentRun).filter_by(run_id=run_id).first()
             if run:
@@ -1326,4 +1251,5 @@ def run_pipeline(watchlist: dict) -> str:
                 run.error = str(exc)[:500]
                 run.finished_at = datetime.utcnow()
                 run.duration_s = (datetime.utcnow() - start).total_seconds()
+        _persist_run_costs(run_id, cost_summary)
         raise
