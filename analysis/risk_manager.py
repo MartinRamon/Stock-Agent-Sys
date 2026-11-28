@@ -440,20 +440,31 @@ def apply_risk_management(
     orig_sector_weight = _sector_weights()
     max_frac = c["max_sector"] / 100.0
     # Iteramos: escalar un sector reduce el bruto y puede reactivar el cap en otro.
+    # Factibilidad matematica: con K sectores activos, es imposible que todos
+    # pesen <= max_frac si K * max_frac < fraccion_sectorial (p.ej. 2 sectores
+    # con cap 40% sumarian 80% < 100%, haciendo divergir el bucle hacia 0.00%).
+    # En ese caso el cap efectivo pasa a ser el equilibrio 1/K (50% con 2 sectores).
     for _ in range(10):
         gross = sum(p["suggested_position_size_pct"] for p in kept)
         if gross <= 0:
             break
         weights = _sector_weights()
-        over = {s: w for s, w in weights.items() if w > max_frac * gross + 1e-9}
+        if len(weights) <= 1:
+            break
+        sector_share = sum(weights.values()) / gross
+        eff_max_frac = max(max_frac, (sector_share / len(weights)) + 1e-6)
+        if eff_max_frac >= 1.0 - 1e-9:
+            break
+        over = {s: w for s, w in weights.items() if w > eff_max_frac * gross + 1e-9}
         if not over:
             break
         for s, s_weight in over.items():
             rest = gross - s_weight
-            if rest <= 0:  # cartera de un solo sector: no se puede bajar del cap
+            if rest <= 0:
                 continue
-            # llevar el sector a exactamente max_frac del bruto RESULTANTE
-            factor = (max_frac / (1.0 - max_frac)) * rest / s_weight
+            factor = (eff_max_frac / (1.0 - eff_max_frac)) * rest / s_weight
+            if factor >= 1.0:
+                continue
             for p in kept:
                 if _sector_of(p) == s:
                     p["suggested_position_size_pct"] = round(

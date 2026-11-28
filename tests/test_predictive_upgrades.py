@@ -407,6 +407,40 @@ def test_p9_residual_respects_exclusions() -> bool:
         return False
 
 
+def test_p10_sector_cap_two_sectors_no_collapse() -> bool:
+    print("[10] Sector cap con 2 sectores no colapsa position size a 0%...", end=" ")
+    try:
+        from analysis.risk_manager import apply_risk_management
+
+        risk_cfg = {
+            "default_target_pct": [25, 80],
+            "default_stop_pct": [-15, -25],
+            "max_position_size_pct": 5.0,
+            "risk_per_trade_pct": 0.25,
+            "atr_stop_multiple": 3.0,
+            "max_sector_exposure_pct": 40.0,
+        }
+        picks = [
+            {"ticker": "LMND", "confidence": 0.76, "suggested_target_pct": 55.0},
+            {"ticker": "HFG.DE", "confidence": 0.76, "suggested_target_pct": 55.0, "_critique": "trim"},
+        ]
+        kept, _ = apply_risk_management(
+            picks,
+            {"LMND": "Financial Services", "HFG.DE": "Consumer Defensive"},
+            risk_cfg,
+            atr_map={"LMND": 7.1, "HFG.DE": 5.0},
+        )
+        assert len(kept) == 2
+        # Antes el bucle colapsaba ambos a 0.02% y 0.01%; ahora se equilibran ~0.83% cada uno
+        for p in kept:
+            assert p["suggested_position_size_pct"] >= 0.75, kept
+        print(f"OK ({[(p['ticker'], p['suggested_position_size_pct']) for p in kept]})")
+        return True
+    except Exception as exc:
+        print(f"FAIL: {exc}")
+        return False
+
+
 def main() -> int:
     print("=" * 60)
     print(" Predictive-Quality & Production Upgrades Tests (offline)")
@@ -421,6 +455,7 @@ def main() -> int:
         test_p7_atr_target_ceiling(),
         test_p8_direct_openai_mode_and_fallback(),
         test_p9_residual_respects_exclusions(),
+        test_p10_sector_cap_two_sectors_no_collapse(),
     ]
     print("-" * 60)
     ok = sum(results)
