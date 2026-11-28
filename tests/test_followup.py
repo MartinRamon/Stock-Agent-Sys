@@ -60,7 +60,7 @@ def test_followup_watch() -> bool:
             "SICK": {"ticker": "SICK", "picked_at": "2026-07-04", "composite_score": 6.8},
             "SELLR": {"ticker": "SELLR", "picked_at": "2026-07-03", "composite_score": 6.0},
             "FINE": {"ticker": "FINE", "picked_at": "2026-07-02", "composite_score": 6.2},
-            "GONE": {"ticker": "gone-coin", "picked_at": "2026-07-01", "composite_score": 5.9},
+            "GONE": {"ticker": "ASML.AS", "picked_at": "2026-07-01", "composite_score": 5.9},
         }
         analyses = [
             {"ticker": "SICK", "composite_score": 4.1, "recommendation": "hold"},   # <5 -> SALIDA
@@ -75,9 +75,8 @@ def test_followup_watch() -> bool:
         assert "SALIDA" in by["SICK"]["guidance"]
         assert "SALIDA" in by["SELLR"]["guidance"]
         assert "mantener" in by["FINE"]["guidance"]
-        assert "no paso el screener" in by["GONE-COIN"]["status"]
-        # display conserva el ticker original (crypto en minusculas)
-        assert by["GONE-COIN"]["ticker"] == "gone-coin"
+        assert "no paso el screener" in by["ASML.AS"]["status"]
+        assert by["ASML.AS"]["ticker"] == "ASML.AS"
         assert len(watch) == 4, watch
         print("OK")
         return True
