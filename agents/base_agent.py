@@ -5,8 +5,10 @@ DECISIONES IMPORTANTES:
 1. Si LITELLM_USE_PROXY=true, llamamos al proxy via OpenAI SDK (OpenAI-compat).
    Modelo = alias del proxy (`fast-agent`, `mid-agent`, `synthesis-agent`, `critic-agent`).
    `max_retries=0` en el SDK para evitar cascada de reintentos con `num_retries` de LiteLLM.
-2. Si LITELLM_USE_PROXY=false, llamamos directo via `litellm.completion()` con el
-   modelo `provider/model` literal y su `reasoning_effort` explicito.
+2. Si LITELLM_USE_PROXY=false (recomendado en GitHub Actions, sin Docker),
+   llamamos directamente a la API oficial de OpenAI via el SDK `openai.OpenAI`
+   (sin depender de `litellm`), usando `max_completion_tokens` en GPT-5/GPT-6
+   y cadena nativa de fallbacks (`DIRECT_FALLBACK_MAP`).
 3. Restricciones de sampling en modelos OpenAI GPT-6 / GPT-5:
    - `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-5.5`, `gpt-5`
      rechazan `temperature` y rechazan `reasoning_effort="none"`.
@@ -33,12 +35,20 @@ LITELLM_USE_PROXY = os.getenv("LITELLM_USE_PROXY", "true").lower() == "true"
 LITELLM_BASE_URL = os.getenv("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_MASTER_KEY = os.getenv("LITELLM_MASTER_KEY", "sk-1234")
 
-# Mapping alias proxy -> modelo OpenAI literal (escenario balanceado 100% OpenAI)
+# Mapping alias -> modelo OpenAI primario (escenario balanceado 100% OpenAI)
 DIRECT_MODEL_MAP: dict[str, str] = {
     "fast-agent":      "openai/gpt-6-luna",
     "mid-agent":       "openai/gpt-6.2-sol",
     "synthesis-agent": "openai/gpt-6.2-sol",
     "critic-agent":    "openai/gpt-6.1-terra",
+}
+
+# Cadena de fallbacks en modo directo (replica config/litellm_config.yaml sin Docker)
+DIRECT_FALLBACK_MAP: dict[str, str] = {
+    "fast-agent":      "openai/gpt-5.4-nano",
+    "mid-agent":       "openai/gpt-6.1-terra",
+    "synthesis-agent": "openai/gpt-6.1-sol",
+    "critic-agent":    "openai/gpt-5.4-mini",
 }
 
 # Nivel de razonamiento por alias (acota tokens de thinking en GPT-6)
@@ -68,7 +78,11 @@ CONDITIONAL_SAMPLING_MODELS = (
     "gpt-6-luna",
     "gpt-6.1-terra",
     "gpt-6-sol",
+    "gpt-5.4-nano",
 )
+
+# Prefijos de modelos OpenAI que exigen `max_completion_tokens` en lugar de `max_tokens`
+MAX_COMPLETION_TOKENS_PREFIXES = ("gpt-6", "gpt-5", "o1", "o3", "o4")
 
 # Tarifas oficiales OpenAI nov 2026 (USD por 1M de tokens):
 # (input, cached_input, output)
@@ -95,6 +109,11 @@ def _strip_provider_prefix(model_id: str) -> str:
     return model_id.split("/", 1)[-1] if "/" in model_id else model_id
 
 
+def _uses_max_completion_tokens(model_id: str) -> bool:
+    clean = _strip_provider_prefix(model_id).lower()
+    return any(clean.startswith(p) for p in MAX_COMPLETION_TOKENS_PREFIXES)
+
+
 def _allows_sampling(model_id: str, reasoning_effort: Optional[str] = None) -> bool:
     """Devuelve True solo si el modelo + reasoning_effort acepta temperature."""
     clean = _strip_provider_prefix(model_id).lower()
@@ -119,7 +138,6 @@ def estimate_call_cost_usd(
     """Calcula el coste estimado en USD de una llamada OpenAI."""
     clean = _strip_provider_prefix(model_id or "").lower()
     pricing = None
-    # Match exacto primero, luego prefijo mas largo (snapshots tipo gpt-6.2-sol-2026-...)
     if clean in MODEL_PRICING_PER_M:
         pricing = MODEL_PRICING_PER_M[clean]
     else:
@@ -274,8 +292,9 @@ class RunCostTracker:
 COST_TRACKER = RunCostTracker()
 
 
-# Cliente OpenAI singleton (apuntando al proxy LiteLLM)
+# Clientes OpenAI singleton (proxy LiteLLM y directo oficial OpenAI)
 _proxy_client: Optional[OpenAI] = None
+_direct_client: Optional[OpenAI] = None
 _client_lock = threading.Lock()
 
 
@@ -292,6 +311,18 @@ def _get_proxy_client() -> OpenAI:
                 max_retries=0,
             )
         return _proxy_client
+
+
+def _get_direct_client() -> OpenAI:
+    global _direct_client
+    with _client_lock:
+        if _direct_client is None:
+            _direct_client = OpenAI(
+                api_key=os.getenv("OPENAI_API_KEY", ""),
+                timeout=180.0,
+                max_retries=2,
+            )
+        return _direct_client
 
 
 def compact_json_no_nulls(data: Any) -> str:
@@ -324,7 +355,6 @@ class BaseAgent:
         self.name = name
         self.model_alias = model_alias
         self.system_prompt = system_prompt
-        # Conservado por compatibilidad; OpenAI cachea prefijos >=1,024 tokens automaticamente.
         self.cache_system = cache_system
         self.reasoning_effort = (
             reasoning_effort
@@ -358,16 +388,25 @@ class BaseAgent:
         max_tokens: int,
         system_prompt: Optional[str],
         json_mode: bool,
+        *,
+        is_direct: bool = False,
     ) -> dict[str, Any]:
         sys_text = system_prompt or self.system_prompt
+        api_model = _strip_provider_prefix(model) if is_direct else model
         kwargs: dict[str, Any] = {
-            "model": model,
+            "model": api_model,
             "messages": [
                 {"role": "system", "content": sys_text},
                 {"role": "user", "content": user_message},
             ],
-            "max_tokens": max_tokens,
         }
+        # OpenAI directo exige `max_completion_tokens` en GPT-5/GPT-6;
+        # el proxy LiteLLM traduce `max_tokens` automaticamente.
+        if is_direct and _uses_max_completion_tokens(underlying_model):
+            kwargs["max_completion_tokens"] = max_tokens
+        else:
+            kwargs["max_tokens"] = max_tokens
+
         if self.reasoning_effort:
             kwargs["reasoning_effort"] = self.reasoning_effort
         if _allows_sampling(underlying_model, self.reasoning_effort):
@@ -394,6 +433,7 @@ class BaseAgent:
             max_tokens=max_tokens,
             system_prompt=system_prompt,
             json_mode=json_mode,
+            is_direct=False,
         )
         try:
             resp = client.chat.completions.create(**kwargs)
@@ -416,35 +456,46 @@ class BaseAgent:
         system_prompt: Optional[str] = None,
         json_mode: bool = False,
     ) -> str:
-        """Modo directo (sin proxy) usando litellm.completion."""
-        from litellm import completion
+        """
+        Modo directo (sin Docker/proxy) usando el SDK oficial de OpenAI con
+        `max_completion_tokens` y cadena nativa de fallbacks (`DIRECT_FALLBACK_MAP`).
+        """
+        client = _get_direct_client()
+        primary = DIRECT_MODEL_MAP.get(self.model_alias, self.model_alias)
+        fallback = DIRECT_FALLBACK_MAP.get(self.model_alias)
+        candidates = [primary] + ([fallback] if fallback and fallback != primary else [])
 
-        model_id = DIRECT_MODEL_MAP.get(self.model_alias, self.model_alias)
-        kwargs = self._build_kwargs(
-            model=model_id,
-            underlying_model=model_id,
-            user_message=user_message,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            system_prompt=system_prompt,
-            json_mode=json_mode,
-        )
-        kwargs["num_retries"] = 2
-        kwargs["request_timeout"] = 180
-        kwargs["drop_params"] = True
-
-        try:
-            resp = completion(**kwargs)
-            COST_TRACKER.record(
-                self.name,
-                self.model_alias,
-                getattr(resp, "model", "") or model_id,
-                _extract_usage(resp),
+        last_exc: Optional[Exception] = None
+        for idx, model_id in enumerate(candidates):
+            kwargs = self._build_kwargs(
+                model=model_id,
+                underlying_model=model_id,
+                user_message=user_message,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                system_prompt=system_prompt,
+                json_mode=json_mode,
+                is_direct=True,
             )
-            return resp.choices[0].message.content or ""
-        except Exception as exc:
-            logger.error("[%s] direct call failed: %s", self.name, exc)
-            return f"ERROR: {exc}"
+            try:
+                resp = client.chat.completions.create(**kwargs)
+                COST_TRACKER.record(
+                    self.name,
+                    self.model_alias,
+                    getattr(resp, "model", "") or model_id,
+                    _extract_usage(resp),
+                )
+                return resp.choices[0].message.content or ""
+            except Exception as exc:
+                last_exc = exc
+                if idx == 0 and len(candidates) > 1:
+                    logger.warning(
+                        "[%s] direct primary %s failed (%s); trying fallback %s",
+                        self.name, model_id, exc, candidates[1],
+                    )
+                else:
+                    logger.error("[%s] direct call %s failed: %s", self.name, model_id, exc)
+        return f"ERROR: {last_exc}"
 
     # ------------------------------------------------------------------
     def call_with_json_output(

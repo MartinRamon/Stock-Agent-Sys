@@ -77,6 +77,7 @@ from storage.db import (
     AgentRun,
     CriticVerdict,
     TopPick,
+    checkpoint_db,
     get_active_weights,
     get_recent_top_picks,
     get_session,
@@ -1295,6 +1296,7 @@ def run_pipeline(watchlist: dict) -> str:
                 run.duration_s = duration
                 run.report_path = report_path
         _persist_run_costs(run_id, cost_summary)
+        checkpoint_db()
 
         logger.info(
             "Pipeline completed in %.1fs | LLM: %d calls, $%.4f -> %s",
@@ -1316,4 +1318,5 @@ def run_pipeline(watchlist: dict) -> str:
                 run.finished_at = datetime.utcnow()
                 run.duration_s = (datetime.utcnow() - start).total_seconds()
         _persist_run_costs(run_id, cost_summary)
+        checkpoint_db()
         raise

@@ -346,6 +346,20 @@ def init_db() -> None:
     logger.info("Database initialized at %s", DB_PATH)
 
 
+def checkpoint_db() -> None:
+    """
+    Fuerza un `PRAGMA wal_checkpoint(TRUNCATE)` para consolidar los ficheros
+    -wal/-shm dentro del unico fichero `storage/agents.db`. Esencial antes de
+    persistir la BD entre ejecuciones efimeras en GitHub Actions.
+    """
+    from sqlalchemy import text
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("PRAGMA wal_checkpoint(TRUNCATE)"))
+    except Exception as exc:
+        logger.debug("SQLite WAL checkpoint skipped: %s", exc)
+
+
 # ============================================================
 # Helpers de pesos aprendidos
 # ============================================================

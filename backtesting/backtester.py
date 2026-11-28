@@ -22,6 +22,7 @@ from storage.db import (
     BacktestResult,
     ShadowResult,
     TopPick,
+    checkpoint_db,
     get_session,
 )
 
@@ -411,6 +412,7 @@ def run_pending_backtests(config_path: str = "config/watchlist.yaml") -> int:
         except Exception as exc:
             logger.warning("Auto-reweight skipped: %s", exc)
 
+    checkpoint_db()
     return total_evaluated
 
 
