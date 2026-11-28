@@ -1,9 +1,9 @@
 """
-Collector de noticias financieras (NewsAPI + RSS).
+Collector de noticias financieras (NewsAPI + RSS, solo stocks).
 
 Mejoras:
 - RSS feeds en paralelo (ThreadPoolExecutor).
-- Deduplica articulos por URL.
+- Deduplica articulos por URL y firma semantica del titular.
 - Limita longitud de descripcion para no inflar tokens del LLM.
 - Salta NewsAPI si la key no esta configurada en vez de fallar el run.
 """
@@ -26,12 +26,8 @@ from tenacity import (
 
 logger = logging.getLogger(__name__)
 
-# Reuters (feeds.reuters.com) y el RSS de mercados de FT fueron discontinuados
-# por sus proveedores y devolvian 404/HTML; eliminados para no gastar requests
-# ni inyectar ruido. _parse_feed tolera fallos, asi que el resto es seguro.
 RSS_FEEDS = {
     "seeking_alpha":   "https://seekingalpha.com/feed.xml",
-    "coindesk":        "https://www.coindesk.com/arc/outboundfeeds/rss/",
     "marketwatch":     "https://feeds.marketwatch.com/marketwatch/topstories/",
     "cnbc_markets":    "https://www.cnbc.com/id/15839069/device/rss/rss.html",
 }
@@ -128,13 +124,7 @@ _STOPWORDS = {
 
 
 def _title_signature(title: str) -> str:
-    """
-    Devuelve una "huella" minuscula del titular para dedup semantico:
-      - lowercase
-      - solo alfanumericos
-      - quita stopwords
-      - ordena los tokens (asi 'Apple beats earnings' == 'Earnings beat by Apple')
-    """
+    """Huella minuscula del titular para dedup semantico."""
     if not title:
         return ""
     import re as _re
@@ -144,11 +134,7 @@ def _title_signature(title: str) -> str:
 
 
 def _dedupe_by_url(articles: list[dict]) -> list[dict]:
-    """
-    Dedup por URL primero, luego por firma semantica del titular para coger
-    casos como "X Earnings Beat" + "X beats earnings expectations" en
-    distintas fuentes RSS.
-    """
+    """Dedup por URL primero y luego por firma semantica del titular."""
     seen_urls: set[str] = set()
     seen_sigs: set[str] = set()
     out: list[dict] = []
@@ -168,16 +154,8 @@ def _dedupe_by_url(articles: list[dict]) -> list[dict]:
 
 
 def _ticker_query(ticker: str, name: Optional[str] = None) -> str:
-    """
-    Construye una query NewsAPI mas precisa que solo el ticker.
-    NewsAPI con un ticker corto (PLTR, RKLB...) devuelve mucho ruido (cobertura
-    de ETFs que lo contienen, falsos positivos). Pasar el nombre legal o comun
-    eleva mucho la senal/ruido.
-
-    Resultado tipico: '("Palantir" OR "PLTR")'
-    """
+    """Construye una query NewsAPI mas precisa usando nombre de empresa + ticker."""
     if name and name.strip() and name.strip().upper() != ticker.upper():
-        # Quitar sufijos legales (Inc, Corp, Ltd...) que generan ruido.
         cleaned = name.strip()
         for suffix in (" Inc.", " Inc", " Corp.", " Corp", " Corporation",
                        " Ltd.", " Ltd", " Limited", " plc", " PLC", " AG",
@@ -191,52 +169,22 @@ def _ticker_query(ticker: str, name: Optional[str] = None) -> str:
     return f'"{ticker}"'
 
 
-def _coin_query(coin_id: str, name: Optional[str] = None) -> str:
-    """
-    Query NewsAPI por moneda concreta. El coin_id de CoinGecko suele venir con
-    guiones ('render-token', 'the-graph'); lo humanizamos y, si tenemos el
-    nombre legible, lo usamos como senal principal.
-
-    Resultado tipico: '"Render" crypto' / '"The Graph" crypto'
-    """
-    label = (name or coin_id.replace("-", " ")).strip()
-    return f'"{label}" crypto'
-
-
 def fetch_all_news(
     tickers: list[str],
-    coins: list[str],
     *,
     ticker_names: Optional[dict[str, str]] = None,
-    coin_names: Optional[dict[str, str]] = None,
     priority_tickers: Optional[set[str]] = None,
     max_ticker_queries: int = 12,
-    max_coin_queries: int = 8,
 ) -> dict:
     """
-    Recolecta noticias para mercado general, crypto y por ticker/moneda.
-
-    Cambios respecto a la version inicial:
-      - Soporta `ticker_names` para hacer queries por NOMBRE de empresa
-        (mas senal y menos ruido que solo el simbolo bursatil).
-      - `priority_tickers` (los que tienen catalyst detectado) entran SIEMPRE
-        en la cuota de queries, aunque excedan max_ticker_queries.
-      - max_ticker_queries default subio a 12 para cubrir mas finalistas con
-        catalyst real (NewsAPI free tier tiene ~100 req/dia, queremos margen).
-      - `coins` ahora SI se usa: cada moneda recibe noticias propias en
-        `coin_specific` (antes todas compartian el mismo feed generico, lo que
-        hacia que el sentimiento por crypto fuese identico para todas).
+    Recolecta noticias del mercado general y por ticker (solo stocks).
+    `priority_tickers` (con earnings/catalysts) tienen prioridad en la cuota de NewsAPI.
     """
     market_query = "stock market earnings Federal Reserve inflation rates"
-    crypto_query = "bitcoin ethereum crypto market regulation"
 
     ticker_names = ticker_names or {}
-    coin_names = coin_names or {}
     priority_tickers = priority_tickers or set()
 
-    # Prioritarios primero (orden ALFABETICO: iterar un set es no determinista
-    # y hacia que la cuota de queries variase entre runs identicos), luego el
-    # resto en orden de entrada hasta el limite max_ticker_queries.
     rest = [t for t in tickers if t not in priority_tickers]
     selected = sorted(priority_tickers) + rest
     selected = selected[:max_ticker_queries]
@@ -246,14 +194,7 @@ def fetch_all_news(
         q = _ticker_query(t, ticker_names.get(t))
         ticker_news[t] = fetch_newsapi(q, days_back=3)
 
-    # Noticias por moneda concreta (cuota propia para no agotar NewsAPI).
-    coin_news: dict[str, list[dict]] = {}
-    for c in (coins or [])[:max_coin_queries]:
-        coin_news[c] = fetch_newsapi(_coin_query(c, coin_names.get(c)), days_back=3)
-
     return {
-        "market_general":   _dedupe_by_url(fetch_newsapi(market_query) + fetch_rss_feeds()),
-        "crypto_specific":  _dedupe_by_url(fetch_newsapi(crypto_query)),
-        "coin_specific":    coin_news,
-        "ticker_specific":  ticker_news,
+        "market_general":  _dedupe_by_url(fetch_newsapi(market_query) + fetch_rss_feeds()),
+        "ticker_specific": ticker_news,
     }
