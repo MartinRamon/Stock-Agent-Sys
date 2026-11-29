@@ -1,0 +1,99 @@
+{
+  "run_id": "7b082763-e3bc-4c06-afce-7fe60abc2ee3",
+  "synthesis": {
+    "market_context": "IWM cotiza por debajo de sus EMA de 50 y 200 sesiones y acumula caídas del 3,6% en un mes y del 6,6% en tres meses. El VIX ha bajado en las últimas cinco sesiones, pero sigue en 23,8; el alivio en volatilidad no revierte el régimen risk-off.",
+    "macro_regime": "risk_off",
+    "top_picks": [],
+    "assets_to_avoid": [
+      "TARS",
+      "CHPT",
+      "DNOW",
+      "MAN",
+      "HFG.DE",
+      "WEN",
+      "EVT",
+      "WING"
+    ],
+    "avoid_reasoning": "TARS es el primero en vigilancia por las ventas récord de XDEMVY y la mejora de guía, pero el volumen de 0,20x y la distribución en OBV no respaldan una entrada. CHPT combina un interés corto elevado y resultados próximos, pero sigue bajo las EMA20/50 y no ofrece evidencia para sostener el objetivo mínimo del 62,5% que exige su volatilidad. En DNOW, la sorpresa de beneficios y la reducción de deuda no compensan la tendencia bajista ni el flujo libre negativo. MAN tiene un squeeze técnico aún sin ruptura, volumen confirmatorio ni catalizador específico. HFG.DE batió las previsiones de beneficio operativo, pero la guía más débil y el volumen de 0,39x restan credibilidad a la continuación. WEN llega tarde al movimiento, con divergencia bajista y sin una operación de compra acordada. EVT es un fondo cerrado, no una acción operativa elegible, y las noticias citadas corresponden a otros emisores. WING muestra fuerza relativa, pero carece de catalizador específico y de confirmación por volumen.",
+    "portfolio_note": "No abrir posiciones con esta muestra: ninguna combina una entrada oportuna con un objetivo de upside sustentado que cumpla la asimetría mínima. No se añade exposición sectorial ni correlación entre nuevas posiciones; reevaluar primero TARS si la demanda compradora confirma la reacción a la mejora de guía.",
+    "_pruned_before_synthesis": [
+      "DFH: podado (composite 4.0 < 5.0)",
+      "MFIC: podado (composite 3.62 < 5.0)",
+      "ALK: podado (composite 4.12 < 5.0)",
+      "FSK: podado (composite 4.7 < 5.0)",
+      "LCID: podado (composite 3.2 < 5.0)",
+      "KFY: podado (composite 4.38 < 5.0)",
+      "WHK: podado (composite 4.38 < 5.0)",
+      "AAOI: podado (composite 4.1 < 5.0)",
+      "LMND: podado (composite 4.4 < 5.0)",
+      "AI: podado (composite 3.75 < 5.0)",
+      "USAR: podado (composite 4.2 < 5.0)",
+      "ZLAB: podado (composite 4.9 < 5.0)",
+      "SLVM: podado (composite 4.75 < 5.0)",
+      "PLX: podado (composite 4.75 < 5.0)",
+      "LBTYK: podado (composite 4.38 < 5.0)",
+      "TWI: podado (composite 2.62 < 5.0)",
+      "FMNB: podado (composite 4.12 < 5.0)"
+    ],
+    "_cost_summary": {
+      "llm_calls": 61,
+      "input_tokens": 91297,
+      "cached_tokens": 11552,
+      "output_tokens": 14721,
+      "reasoning_tokens": 0,
+      "estimated_cost_usd": 0.081311,
+      "by_agent": {
+        "TechnicalAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 25,
+          "input_tokens": 32283,
+          "cached_tokens": 0,
+          "output_tokens": 5689,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.006073
+        },
+        "SentimentAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 25,
+          "input_tokens": 34126,
+          "cached_tokens": 0,
+          "output_tokens": 4876,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.005851
+        },
+        "FundamentalAgent": {
+          "model_alias": "mid-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 10,
+          "input_tokens": 18377,
+          "cached_tokens": 11552,
+          "output_tokens": 3705,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.051852
+        },
+        "SynthesisAgent": {
+          "model_alias": "synthesis-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 1,
+          "input_tokens": 6511,
+          "cached_tokens": 0,
+          "output_tokens": 451,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.017532
+        }
+      },
+      "fallbacks": []
+    },
+    "_followup_watch": []
+  }
+}
