@@ -496,7 +496,13 @@ def cmd_performance() -> None:
         console.print(tbl)
 
     # ---------- Scorecard del critico (Fase 1, via shadow) ----------
-    from analysis.performance import compute_critic_scorecard, compute_selection_value
+    from analysis.performance import (
+        compute_brier_score,
+        compute_critic_scorecard,
+        compute_llm_cost_summary,
+        compute_regime_breakdown,
+        compute_selection_value,
+    )
 
     scorecard = compute_critic_scorecard()
     if scorecard:
@@ -532,6 +538,44 @@ def cmd_performance() -> None:
             "no anade valor de seleccion.[/dim]",
             border_style="cyan",
         ))
+
+    # ---------- R9: Brier score, desglose por regimen y coste LLM ----------
+    brier = compute_brier_score()
+    if brier:
+        console.print(Panel.fit(
+            f"[bold]Calibracion probabilistica (Brier 30d, n={brier['n']})[/bold]\n"
+            f"  Brier score:        {brier['brier_score']:.4f} (0=perfecto, 0.25=azar)\n"
+            f"  Confianza media:    {brier['mean_confidence']:.1%}\n"
+            f"  Win-rate empirico:  {brier['empirical_win_rate']:.1%}\n"
+            f"  Brecha overconf.:   {brier['overconfidence_gap']:+.1%}",
+            border_style="cyan",
+        ))
+
+    regimes = compute_regime_breakdown()
+    if regimes:
+        tbl = Table(title="Rendimiento por regimen macro (30d)")
+        tbl.add_column("Regimen", style="bold")
+        tbl.add_column("N", justify="right")
+        tbl.add_column("Win%", justify="right")
+        tbl.add_column("Ret medio", justify="right")
+        tbl.add_column("Alpha medio", justify="right")
+        for r in regimes:
+            tbl.add_row(
+                r["regime"],
+                str(r["n"]),
+                f"{r['win_rate']}%",
+                f"{r['mean_return']:+.2f}%",
+                f"{r['mean_alpha']:+.2f}%" if r["mean_alpha"] is not None else "N/A",
+            )
+        console.print(tbl)
+
+    llm_costs = compute_llm_cost_summary()
+    if llm_costs.get("runs"):
+        console.print(
+            f"[dim]Coste LLM acumulado: ${llm_costs['total_cost_usd']:.4f} "
+            f"en {llm_costs['runs']} runs (media ${llm_costs['avg_cost_usd']:.4f}/run, "
+            f"{llm_costs['total_calls']} llamadas)[/dim]\n"
+        )
 
     # ---------- Pesos sugeridos ----------
     if rep.suggested_weights:

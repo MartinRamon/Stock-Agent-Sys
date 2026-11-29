@@ -253,7 +253,7 @@ def test_pre_critique_gate_skips_vetoed_picks() -> bool:
         seen_by_critic: list[str] = []
 
         class _FakeCritic:
-            def review(self, picks, analyses):
+            def review(self, picks, analyses, **kw):
                 seen_by_critic.extend(p["ticker"] for p in picks)
                 return {
                     "verdicts": [{"ticker": p["ticker"], "verdict": "keep", "reason": "ok"} for p in picks],

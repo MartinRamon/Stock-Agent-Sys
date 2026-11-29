@@ -52,7 +52,13 @@ from agents.sentiment_agent import SentimentAgent
 from agents.synthesis_agent import SynthesisAgent
 from agents.technical_agent import TechnicalAgent
 from analysis.followup import build_followup_watch, classify_repeats
-from analysis.indicators import calculate_indicators, compute_market_regime
+from analysis.indicators import (
+    SECTOR_ETFS,
+    calculate_indicators,
+    compute_market_regime,
+    sector_to_etf,
+)
+from analysis.performance import build_calibration_brief
 from analysis.report_html import render_html
 from analysis.risk_manager import (
     apply_critique,
@@ -183,18 +189,22 @@ def select_tickers_for_fundamental(
     Decide que tickers pasan a FundamentalAgent (`gpt-6.2-sol`) tras la fase
     rapida (`TechnicalAgent` + `SentimentAgent` en `gpt-6-luna`).
 
-    Reglas:
-      - Excluye SIEMPRE tickers con negativos duros confirmados (van a ser vetados).
-      - P1: Los tickers rescatados por carriles de senal ortogonales
-        (`from_signal_lane=True`: insider_cluster, squeeze, SUE, residual_mom)
-        NO se descartan por `min_pre_score` y reciben prioridad para entrar en
-        `top_k`, evitando que un filtro puramente tecnico mate senales fundamentales.
-      - El resto se filtra por `pre_score >= min_pre_score` y se ordena por
-        `(pre_score, priority_boost)` DESC hasta completar `top_k`.
+    Reglas (R1):
+      - Excluye SIEMPRE tickers con negativos duros confirmados (incl. 8-K 3.01/4.02).
+      - Los tickers rescatados por carriles fundamentales (`from_signal_lane=True`:
+        insider_cluster, squeeze, SUE) tienen hasta `max_signal_lane_slots`
+        (default 4) plazas reservadas si alcanzan `signal_lane_min_pre_score`
+        (default 3.5), evitando que tickers de nota tecnica 2/10 desplacen a los
+        mejores setups tecnicos del run.
+      - El resto de plazas hasta `top_k` se asignan por `(pre_score, priority_boost)`
+        DESC entre los que superan `min_pre_score` (mas sobrantes de signal lane
+        si superan `min_pre_score`).
     """
     enabled = bool(funnel_cfg.get("enabled", True))
     top_k = int(funnel_cfg.get("top_k", 10))
     min_pre_score = float(funnel_cfg.get("min_pre_score", 4.5))
+    max_signal_slots = int(funnel_cfg.get("max_signal_lane_slots", 4))
+    sig_min_pre = float(funnel_cfg.get("signal_lane_min_pre_score", 3.5))
 
     signal_lane_cands: list[tuple[float, int, str]] = []
     regular_cands: list[tuple[float, int, str]] = []
@@ -211,7 +221,7 @@ def select_tickers_for_fundamental(
         if not enabled:
             regular_cands.append((float(pre or 0.0), boost, tk))
             continue
-        if is_signal and pre is not None:
+        if is_signal and pre is not None and float(pre) >= sig_min_pre:
             signal_lane_cands.append((float(pre), boost, tk))
             continue
         if pre is None or float(pre) < min_pre_score:
@@ -224,10 +234,81 @@ def select_tickers_for_fundamental(
 
     signal_lane_cands.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
     regular_cands.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
-    ordered = signal_lane_cands + regular_cands
-    if enabled and top_k > 0:
+
+    if not enabled:
+        return [tk for _, _, tk in regular_cands]
+
+    cap_sig = max(0, min(max_signal_slots, top_k)) if top_k > 0 else len(signal_lane_cands)
+    reserved = signal_lane_cands[:cap_sig]
+    overflow_sig = [c for c in signal_lane_cands[cap_sig:] if c[0] >= min_pre_score]
+    remaining_pool = sorted(
+        regular_cands + overflow_sig,
+        key=lambda x: (x[0], x[1], x[2]),
+        reverse=True,
+    )
+    ordered = reserved + remaining_pool
+    if top_k > 0:
         return [tk for _, _, tk in ordered[:top_k]]
     return [tk for _, _, tk in ordered]
+
+
+def _compute_cross_sectional_percentiles(stocks: dict) -> dict[str, dict[str, int]]:
+    """
+    R6: percentiles cross-sectional (0-100) dentro del batch actual para romper
+    la compresion de scores absolutos. Devuelve {ticker: {metric_pctile: int}}.
+    """
+    metrics: dict[str, dict[str, float]] = {
+        "momentum_score_pctile": {},
+        "volume_spike_pctile": {},
+        "rev_growth_pctile": {},
+    }
+    for tk, d in stocks.items():
+        scr = d.get("screener") or {}
+        fund = d.get("fundamentals") or {}
+        if scr.get("momentum_score") is not None:
+            metrics["momentum_score_pctile"][tk] = float(scr["momentum_score"])
+        if scr.get("volume_spike") is not None:
+            metrics["volume_spike_pctile"][tk] = float(scr["volume_spike"])
+        if fund.get("revenue_growth") is not None:
+            metrics["rev_growth_pctile"][tk] = float(fund["revenue_growth"])
+
+    out: dict[str, dict[str, int]] = {tk: {} for tk in stocks}
+    for m_name, vals in metrics.items():
+        n = len(vals)
+        if n < 2:
+            continue
+        sorted_items = sorted(vals.items(), key=lambda kv: kv[1])
+        # Rango promedio en empates (evita sesgo arbitrario por orden de dict)
+        i = 0
+        while i < n:
+            j = i
+            while j + 1 < n and sorted_items[j + 1][1] == sorted_items[i][1]:
+                j += 1
+            avg_rank = (i + j) / 2.0
+            pctile = int(round(avg_rank / (n - 1) * 100))
+            for k in range(i, j + 1):
+                out[sorted_items[k][0]][m_name] = pctile
+            i = j + 1
+    return out
+
+
+def _sector_context_for(meta: dict, market_regime: dict) -> str:
+    """R6: construye una linea de contexto del ETF sectorial para un stock."""
+    etf = sector_to_etf(meta.get("sector"), meta.get("industry"))
+    if not etf:
+        return ""
+    rot = (market_regime.get("sector_rotation") or {}).get(etf)
+    if not isinstance(rot, dict):
+        return ""
+    r1m = rot.get("return_1m_pct")
+    r3m = rot.get("return_3m_pct")
+    parts = [f"{etf} ({rot.get('sector', etf)})"]
+    if r1m is not None:
+        parts.append(f"1m={r1m:+.1f}%")
+    if r3m is not None:
+        parts.append(f"3m={r3m:+.1f}%")
+    parts.append(f"trend={rot.get('trend', 'neutral')}")
+    return " | ".join(parts)
 
 
 # ============================================================
@@ -240,7 +321,9 @@ class PipelineState(TypedDict, total=False):
     raw_news: dict
     catalysts: dict                        # {ticker: {earnings, binary_earnings_risk, news_keywords, priority_boost}}
     benchmark_ohlcv: object                # DataFrame del benchmark de equities (IWM/SPY)
-    market_regime: dict                    # P4: regimen cuantitativo IWM + VIX
+    market_regime: dict                    # R2: regimen macro cuantitativo 4 estados
+    batch_percentiles: dict                # R6: percentiles cross-sectional por ticker
+    calibration_brief: str                 # R8: memoria estadistica desde SQLite
     stock_weights: dict
     fast_analyses: Annotated[list, operator.add]
     fundamental_tickers: list[str]
@@ -324,6 +407,23 @@ def collect_data_node(state: PipelineState) -> dict:
         state["run_id"], len(finalist_tickers),
     )
     stocks = fetch_stock_data(finalist_tickers, period) if finalist_tickers else {}
+
+    # R1: filtrar vehiculos no operativos (ETFs, fondos cerrados como EVT,
+    # BDCs como FSK/MFIC, SPACs, REITs) antes de gastar noticias o LLMs.
+    if stocks:
+        dropped_non_eq: list[str] = []
+        for tk in list(stocks.keys()):
+            meta = stocks[tk].get("meta") or {}
+            if meta.get("is_operating_equity") is False:
+                dropped_non_eq.append(f"{tk} ({meta.get('non_equity_reason')})")
+                del stocks[tk]
+        if dropped_non_eq:
+            logger.info(
+                "[%s] [FILTER] Excluidos %d vehiculos no operativos: %s",
+                state["run_id"], len(dropped_non_eq), ", ".join(dropped_non_eq),
+            )
+            stock_candidates = [c for c in stock_candidates if c.ticker in stocks]
+            finalist_tickers = list(stocks.keys())
 
     if defer_market_cap and stocks:
         min_mc = stock_cfg.get("min_market_cap", 0)
@@ -420,10 +520,43 @@ def collect_data_node(state: PipelineState) -> dict:
 
     bench_ticker = cfg.get("backtesting", {}).get("benchmark", "IWM")
     bench_ohlcv = fetch_benchmark_ohlcv(bench_ticker, period)
-    # P4: regimen cuantitativo de mercado (IWM + ^VIX best-effort)
-    vix_ohlcv = fetch_benchmark_ohlcv("^VIX", "3mo")
-    market_regime = compute_market_regime(bench_ohlcv, vix_ohlcv, benchmark_name=bench_ticker)
+
+    # R2: panel macro cuantitativo completo en paralelo (VIX/VIX3M, 10Y/3M,
+    # HYG/IEF credito y 7 ETFs sectoriales). Todo best-effort, $0 APIs.
+    from concurrent.futures import ThreadPoolExecutor
+    macro_symbols = ["^VIX", "^VIX3M", "^TNX", "^IRX", "HYG", "IEF"] + list(SECTOR_ETFS.keys())
+    macro_dfs: dict = {}
+    with ThreadPoolExecutor(max_workers=6) as mpool:
+        mfuts = {mpool.submit(fetch_benchmark_ohlcv, sym, "6mo"): sym for sym in macro_symbols}
+        for fut, sym in mfuts.items():
+            try:
+                macro_dfs[sym] = fut.result()
+            except Exception:
+                macro_dfs[sym] = None
+
+    sector_dfs = {etf: macro_dfs.get(etf) for etf in SECTOR_ETFS if macro_dfs.get(etf) is not None}
+    market_regime = compute_market_regime(
+        bench_ohlcv,
+        macro_dfs.get("^VIX"),
+        benchmark_name=bench_ticker,
+        vix3m_df=macro_dfs.get("^VIX3M"),
+        tnx_df=macro_dfs.get("^TNX"),
+        irx_df=macro_dfs.get("^IRX"),
+        hyg_df=macro_dfs.get("HYG"),
+        ief_df=macro_dfs.get("IEF"),
+        sector_dfs=sector_dfs,
+    )
     logger.info("[%s] [REGIME] %s", state["run_id"], market_regime.get("summary"))
+
+    # R6: percentiles cross-sectional del batch para romper compresion de scores
+    batch_percentiles = _compute_cross_sectional_percentiles(stocks) if stocks else {}
+
+    # R8: memoria estadistica propia desde SQLite (activa cuando haya >=25 picks evaluados)
+    calibration_brief = ""
+    try:
+        calibration_brief = build_calibration_brief() or ""
+    except Exception as exc:
+        logger.debug("[%s] Calibration brief skipped: %s", state["run_id"], exc)
 
     stock_weights = _resolve_stock_weights(cfg, state["run_id"])
 
@@ -439,6 +572,7 @@ def collect_data_node(state: PipelineState) -> dict:
             run.n_stocks = len(stocks)
             run.n_crypto = 0
             run.n_news = len(news.get("market_general", []))
+            run.macro_regime = market_regime.get("detailed_regime") or market_regime.get("quantitative_regime")
 
     return {
         "raw_stock_data": stocks,
@@ -446,6 +580,8 @@ def collect_data_node(state: PipelineState) -> dict:
         "catalysts": catalysts,
         "benchmark_ohlcv": bench_ohlcv,
         "market_regime": market_regime,
+        "batch_percentiles": batch_percentiles,
+        "calibration_brief": calibration_brief,
         "stock_weights": stock_weights,
     }
 
@@ -462,6 +598,9 @@ def fan_out_fast(state: PipelineState):
 
     catalysts = state.get("catalysts", {})
     benchmark_ohlcv = state.get("benchmark_ohlcv")
+    market_regime = state.get("market_regime") or {}
+    regime_guidance = market_regime.get("factor_guidance", "")
+    batch_pctiles = state.get("batch_percentiles") or {}
     weights = state["stock_weights"]
     ticker_news = (state.get("raw_news") or {}).get("ticker_specific", {})
 
@@ -481,6 +620,9 @@ def fan_out_fast(state: PipelineState):
                 "weights": weights,
                 "catalyst": catalysts.get(ticker, {}),
                 "benchmark_ohlcv": benchmark_ohlcv,
+                "regime_guidance": regime_guidance,
+                "sector_context": _sector_context_for(data.get("meta") or {}, market_regime),
+                "batch_pctiles": batch_pctiles.get(ticker) or {},
             },
         )
         for ticker, data in stock_items
@@ -496,6 +638,9 @@ def analyze_stock_fast_node(state: dict) -> dict:
     weights = state["weights"]
     catalyst = state.get("catalyst") or {}
     benchmark_ohlcv = state.get("benchmark_ohlcv")
+    regime_guidance = state.get("regime_guidance") or ""
+    sector_context = state.get("sector_context") or ""
+    batch_pctiles = state.get("batch_pctiles") or {}
 
     logger.info("Fast analysis (Tech+Sent): %s", ticker)
 
@@ -510,6 +655,8 @@ def analyze_stock_fast_node(state: dict) -> dict:
         indicators["screener_momentum_score"] = screener_info.get("momentum_score")
         if screener_info.get("residual_momentum") is not None:
             indicators["residual_momentum"] = screener_info.get("residual_momentum")
+    if indicators and batch_pctiles:
+        indicators["batch_percentiles"] = batch_pctiles
 
     catalyst_articles: list[dict] = []
     if catalyst.get("earnings"):
@@ -533,7 +680,12 @@ def analyze_stock_fast_node(state: dict) -> dict:
             "description": f"Catalyst-relevant news containing '{kw}'",
         })
 
-    tech = AGENTS.get_technical().analyze(ticker, indicators or {})
+    tech = AGENTS.get_technical().analyze(
+        ticker,
+        indicators or {},
+        regime_guidance=regime_guidance,
+        sector_context=sector_context,
+    )
     sent = AGENTS.get_sentiment().analyze(ticker, state["news"] + catalyst_articles)
 
     tech_score = _agent_score(tech)
@@ -544,19 +696,21 @@ def analyze_stock_fast_node(state: dict) -> dict:
     ])
 
     fast_item = {
-        "ticker":           ticker,
-        "asset_type":       "stock",
-        "name":             data["meta"].get("name", ticker),
-        "sector":           data["meta"].get("sector"),
-        "currency":         data["meta"].get("currency"),
-        "atr_pct_of_price": (indicators or {}).get("atr_pct_of_price"),
-        "price":            price,
-        "pre_score":        round(pre_score, 2) if pre_score is not None else None,
-        "from_signal_lane": bool(screener_info.get("from_signal_lane")),
-        "technical_score":  tech.get("score"),
-        "sentiment_score":  sent.get("score"),
-        "technical_data":   tech,
-        "sentiment_data":   sent,
+        "ticker":             ticker,
+        "asset_type":         "stock",
+        "name":               data["meta"].get("name", ticker),
+        "sector":             data["meta"].get("sector"),
+        "currency":           data["meta"].get("currency"),
+        "atr_pct_of_price":   (indicators or {}).get("atr_pct_of_price"),
+        "price":              price,
+        "pre_score":          round(pre_score, 2) if pre_score is not None else None,
+        "from_signal_lane":   bool(screener_info.get("from_signal_lane")),
+        "sector_etf_context": sector_context,
+        "sec_filings":        (data.get("fundamentals") or {}).get("sec_filings"),
+        "technical_score":    tech.get("score"),
+        "sentiment_score":    sent.get("score"),
+        "technical_data":     tech,
+        "sentiment_data":     sent,
     }
     return {"fast_analyses": [fast_item]}
 
@@ -582,6 +736,8 @@ def fan_out_fundamental(state: PipelineState):
         return "merge_analyses"
 
     stocks = state.get("raw_stock_data") or {}
+    market_regime = state.get("market_regime") or {}
+    regime_guidance = market_regime.get("factor_guidance", "")
     sends = [
         Send(
             "analyze_fundamental",
@@ -589,6 +745,8 @@ def fan_out_fundamental(state: PipelineState):
                 "run_id": state["run_id"],
                 "ticker": tk,
                 "data": stocks[tk],
+                "regime_guidance": regime_guidance,
+                "sector_context": _sector_context_for(stocks[tk].get("meta") or {}, market_regime),
             },
         )
         for tk in selected
@@ -602,7 +760,13 @@ def analyze_fundamental_node(state: dict) -> dict:
     ticker = state["ticker"]
     data = state["data"]
     logger.info("Fundamental analysis (gpt-6.2-sol): %s", ticker)
-    fund = AGENTS.get_fundamental().analyze(ticker, data["fundamentals"], data["meta"])
+    fund = AGENTS.get_fundamental().analyze(
+        ticker,
+        data["fundamentals"],
+        data["meta"],
+        regime_guidance=state.get("regime_guidance") or "",
+        sector_context=state.get("sector_context") or "",
+    )
     return {"fundamental_analyses": [{"ticker": ticker, "fundamental_data": fund}]}
 
 
@@ -682,6 +846,8 @@ def merge_analyses_node(state: PipelineState) -> dict:
             "technical_data":       tech,
             "fundamental_data":     fund,
             "sentiment_data":       sent,
+            "sector_etf_context":   item.get("sector_etf_context"),
+            "sec_filings":          item.get("sec_filings"),
             "price":                item.get("price"),
         }
         if all_failed:
@@ -735,6 +901,7 @@ def synthesis_node(state: PipelineState) -> dict:
         top_n=top_n,
         max_assets=max_assets,
         market_regime=state.get("market_regime"),
+        calibration_brief=state.get("calibration_brief") or None,
     )
     return {"synthesis_result": result}
 
@@ -783,7 +950,12 @@ def critique_node(state: PipelineState) -> dict:
         "[%s] Critique: pre-mortem de %d picks post-veto con critic-agent...",
         state["run_id"], len(picks),
     )
-    verdicts = AGENTS.get_critic().review(picks, pick_analyses)
+    verdicts = AGENTS.get_critic().review(
+        picks,
+        pick_analyses,
+        market_regime=state.get("market_regime"),
+        calibration_brief=state.get("calibration_brief") or None,
+    )
 
     if not isinstance(verdicts, dict) or verdicts.get("_error"):
         logger.warning(
@@ -865,6 +1037,11 @@ def risk_mgmt_node(state: PipelineState) -> dict:
         picks, crit_adj = apply_critique(picks, crit["verdicts"])
 
     atr_map = {a["ticker"]: a.get("atr_pct_of_price") for a in analyses}
+    sec_filings_map = {
+        a["ticker"]: a.get("sec_filings")
+        for a in analyses
+        if isinstance(a.get("sec_filings"), dict)
+    }
     kept, adjustments = apply_risk_management(
         picks,
         sector_map,
@@ -872,6 +1049,7 @@ def risk_mgmt_node(state: PipelineState) -> dict:
         atr_map=atr_map,
         catalysts_map=state.get("catalysts"),
         market_regime=state.get("market_regime"),
+        sec_filings_map=sec_filings_map,
     )
     all_adjustments = pre_adj + crit_adj + adjustments
     result["top_picks"] = kept

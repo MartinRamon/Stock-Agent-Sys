@@ -153,6 +153,10 @@ analysis:
     enabled: true
     top_k: 10
     min_pre_score: 4.5
+    # R1: tope de plazas reservadas a carriles fundamentales (insider/squeeze/SUE)
+    # con suelo minimo para que no desplacen a los mejores setups tecnicos.
+    max_signal_lane_slots: 4
+    signal_lane_min_pre_score: 3.5
 
   # --- Critico adversarial (produccion 2026-07) ---
   # Tras la sintesis, un modelo de OTRA familia (critic-agent en
