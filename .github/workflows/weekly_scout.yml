@@ -2,10 +2,10 @@ name: Weekly Stock Scout
 
 on:
   schedule:
-    # Martes 07:00 UTC (08:00 CET / 09:00 CEST Europe/Madrid) -> analisis semanal
-    # Corre tras el cierre completo del lunes (UE + US), absorbiendo el gap de
-    # apertura semanal y antes de la apertura europea del martes.
-    - cron: "0 7 * * 2"
+    # Martes y Jueves 07:00 UTC (08:00 CET / 09:00 CEST Europe/Madrid) -> analisis
+    # Corre tras cierres completos de lunes y miercoles, capturando catalizadores
+    # frescos (ventana 3d) y doblando la cobertura rotatoria de EDGAR.
+    - cron: "0 7 * * 2,4"
     # Domingo 08:00 UTC (09:00 CET / 10:00 CEST Europe/Madrid) -> backtest + auto-reweight
     # Con los mercados cerrados desde el viernes noche, todas las velas semanales estan firmes.
     - cron: "0 8 * * 0"

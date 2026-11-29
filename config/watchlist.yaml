@@ -139,7 +139,7 @@ catalyst_screener:
 analysis:
   period: "1y"                    # 1 año => EMA200 calculable (con 6mo salia NaN)
   schedule_time: "08:00"          # hora (Europe/Madrid) del run programado
-  schedule_day_of_week: "tue"     # "" o null = diario; "tue" = martes tras cierre lunes
+  schedule_day_of_week: "tue,thu" # "" o null = diario; "tue,thu" = martes y jueves
   top_n_results: 10
   # Poda previa a SynthesisAgent: solo llegan activos elegibles (sin _error,
   # composite >= 5.0 y sin negativos duros confirmados), top N por composite.
