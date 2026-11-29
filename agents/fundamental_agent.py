@@ -84,11 +84,18 @@ BONUS sobre el score base (sumar al criterio fundamental, max +2):
   - +1 si insider_transactions.n_buys >= 2 con value_usd > 100k
   - +1 si sue_score >= 1.5 (sorpresa de beneficios estandarizada reciente / PEAD)
 
-CAJA Y RUNWAY DETERMINISTA (usa estos campos reales si vienen presentes):
+CAJA, MURO DE REFINANCIACION Y FILINGS SEC (usa estos campos reales si vienen presentes):
 - `cash_runway_months` y `runway_status` (`cash_flow_positive|strong|adequate|tight|critical`):
   anclan `financial_runway` a datos reales de `total_cash` y `free_cashflow`/`operating_cashflow`.
   Si `runway_status` es `critical` (<6 meses) o `tight` (<12 meses) con perdidas, alerta
   explicitamente del riesgo de dilucion.
+- `net_debt_to_ebitda`, `interest_coverage` (ICR) y `fcf_yield`: en regimenes de tipos altos
+  (10Y >= 4.5% / spreads HY tensos), las small-caps con `interest_coverage < 2` o
+  `net_debt_to_ebitda > 4` sufren riesgo severo de refinanciacion; prioriza empresas con caja
+  neta o FCF positivo y penaliza apalancamiento alto.
+- `eps_revisions_30d`: revisiones netas al alza en 30d refuerzan conviccion; a la baja penalizan.
+- `sec_filings`: `shelf_dilution_risk` / `active_offering_424b5` = riesgo real de dilucion;
+  `recent_8k_events` (1.01 contrato, 2.02 resultados, 5.02 cambio directivo) aportan evidencia primaria.
 - `ev_to_revenue` y `gross_margin` son mas fiables que PE para empresas growth pre-profit.
 
 UNIDADES (importante para no malinterpretar):
@@ -116,12 +123,29 @@ class FundamentalAgent(BaseAgent):
             system_prompt=SYSTEM_PROMPT,
         )
 
-    def analyze(self, ticker: str, fundamentals: dict, meta: dict) -> dict:
+    def analyze(
+        self,
+        ticker: str,
+        fundamentals: dict,
+        meta: dict,
+        *,
+        regime_guidance: str = "",
+        sector_context: str = "",
+    ) -> dict:
+        ctx_lines = []
+        if regime_guidance:
+            ctx_lines.append(f"Politica de regimen macro: {regime_guidance}")
+        if sector_context:
+            ctx_lines.append(f"ETF sectorial: {sector_context}")
+        ctx_block = ("\n".join(ctx_lines) + "\n") if ctx_lines else ""
+
         prompt = (
+            f"{ctx_block}"
             f"Analiza los fundamentales de {ticker} ({meta.get('name', ticker)}).\n"
-            f"Sector: {meta.get('sector')} | Pais: {meta.get('country')} | "
-            f"Moneda: {meta.get('currency')} | Exchange: {meta.get('exchange')}\n"
-            f"Ratios: {compact_json_no_nulls(fundamentals)}\n"
+            f"Sector: {meta.get('sector')} | Industria: {meta.get('industry')} | "
+            f"Pais: {meta.get('country')} | Moneda: {meta.get('currency')} | Exchange: {meta.get('exchange')}\n"
+            f"Ratios y filings: {compact_json_no_nulls(fundamentals)}\n"
+            "Adapta tu exigencia de balance/runway/deuda a la politica del regimen macro.\n"
             "Devuelve SOLO el JSON de analisis."
         )
         # 4096: GPT-6.2 Sol con reasoning_effort="low" consume presupuesto de

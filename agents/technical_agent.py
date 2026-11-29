@@ -78,7 +78,14 @@ class TechnicalAgent(BaseAgent):
             system_prompt=SYSTEM_PROMPT,
         )
 
-    def analyze(self, ticker: str, indicators: dict) -> dict:
+    def analyze(
+        self,
+        ticker: str,
+        indicators: dict,
+        *,
+        regime_guidance: str = "",
+        sector_context: str = "",
+    ) -> dict:
         if not indicators:
             return {
                 "ticker": ticker,
@@ -90,9 +97,19 @@ class TechnicalAgent(BaseAgent):
                 "reasoning": "No se pudieron calcular indicadores (datos insuficientes).",
             }
 
+        ctx_lines = []
+        if regime_guidance:
+            ctx_lines.append(f"Contexto de regimen macro: {regime_guidance}")
+        if sector_context:
+            ctx_lines.append(f"ETF sectorial: {sector_context}")
+        ctx_block = ("\n".join(ctx_lines) + "\n") if ctx_lines else ""
+
         prompt = (
+            f"{ctx_block}"
             f"Analiza los siguientes indicadores tecnicos para {ticker}:\n"
             f"{compact_json_no_nulls(indicators)}\n"
+            "Considera los percentiles cross-sectional del batch y el regimen macro "
+            "(en regimenes restrictivos/risk_off NO premies high-beta sin acumulacion OBV).\n"
             "Devuelve SOLO el JSON de analisis."
         )
         result = self.call_with_json_output(prompt, max_tokens=1024)

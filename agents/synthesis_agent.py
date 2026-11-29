@@ -41,6 +41,10 @@ def _compact_analysis(a: dict) -> dict:
         "fundamental":       _agent_view(a.get("fundamental_data") or {}),
         "sentiment":         _agent_view(a.get("sentiment_data") or {}),
     }
+    if a.get("sector_etf_context"):
+        compact["sector_etf"] = a["sector_etf_context"]
+    if a.get("sec_filings"):
+        compact["sec_filings"] = a["sec_filings"]
     if a.get("_error"):
         compact["_error"] = a["_error"]
     return compact
@@ -173,6 +177,7 @@ class SynthesisAgent(BaseAgent):
         top_n: int = 10,
         max_assets: int = 15,
         market_regime: dict | None = None,
+        calibration_brief: str | None = None,
     ) -> dict:
         eligible, pruned = prune_analyses_for_synthesis(
             all_analyses, max_assets=max_assets,
@@ -194,19 +199,34 @@ class SynthesisAgent(BaseAgent):
 
         regime_block = ""
         if isinstance(market_regime, dict) and market_regime.get("summary"):
+            # Vista compacta del regimen (evita inflar tokens con tablas redundantes)
+            compact_regime = {
+                k: v for k, v in market_regime.items()
+                if k not in ("sector_rotation",) and v is not None
+            }
             regime_block = (
-                f"## REGIMEN CUANTITATIVO DE MERCADO (IWM + VIX — usar como ancla de macro_regime)\n"
+                f"## REGIMEN MACRO CUANTITATIVO (IWM + VIX/VIX3M + 10Y/3M + HYG/IEF + SECTORES)\n"
                 f"{market_regime['summary']}\n"
-                f"{compact_json_no_nulls(market_regime)}\n\n"
+                f"Guia de factores: {market_regime.get('factor_guidance', '')}\n"
+                f"{compact_json_no_nulls(compact_regime)}\n\n"
             )
+
+        cal_block = (
+            f"## MEMORIA ESTADISTICA DE CALIBRACION PROPIA (SQLite)\n{calibration_brief}\n\n"
+            if calibration_brief
+            else ""
+        )
 
         compact_analyses = [_compact_analysis(a) for a in eligible]
         prompt = (
             f"{regime_block}"
+            f"{cal_block}"
             f"## NOTICIAS GENERALES DEL MERCADO\n{news_summary}\n\n"
             f"## ANALISIS DE ACCIONES ELEGIBLES ({len(eligible)} de {len(all_analyses)} analizadas)\n"
             f"{compact_json_no_nulls(compact_analyses)}\n\n"
-            f"Genera el ranking final del top {top_n} acciones.\n"
+            f"Compara RELATIVAMENTE (ranking cross-sectional) estas acciones entre si, "
+            f"priorizando lideres de sectores fuertes alineados con la guia del regimen macro, "
+            f"y genera el ranking final del top {top_n}.\n"
             "Devuelve SOLO el JSON, sin texto adicional."
         )
         result = self.call_with_json_output(prompt, max_tokens=8192)
