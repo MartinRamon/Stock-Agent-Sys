@@ -441,6 +441,79 @@ def test_p10_sector_cap_two_sectors_no_collapse() -> bool:
         return False
 
 
+def test_p11_send_email_script() -> bool:
+    print("[11] scripts/send_email.py (asunto, HTML, adjunto, App Password sin espacios)...", end=" ")
+    try:
+        import json
+        import os
+        import tempfile
+        from pathlib import Path
+        from scripts import send_email
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rep_dir = Path(tmpdir)
+            md_p = rep_dir / "2026-11-29_1735_analysis.md"
+            html_p = rep_dir / "2026-11-29_1735_analysis.html"
+            json_p = rep_dir / "2026-11-29_1735_analysis_synthesis.json"
+            md_p.write_text("# Informe\nResumen de prueba.", encoding="utf-8")
+            html_p.write_text("<html><body><h1>Informe</h1></body></html>", encoding="utf-8")
+            json_p.write_text(json.dumps({
+                "synthesis": {
+                    "macro_regime": "risk_off",
+                    "top_picks": [{"ticker": "LMND"}, {"ticker": "TARS"}],
+                    "_cost_summary": {"estimated_cost_usd": 0.0838},
+                }
+            }), encoding="utf-8")
+
+            # 1) Sin GMAIL_APP_PASSWORD -> no falla, devuelve False
+            orig_pw = os.environ.pop("GMAIL_APP_PASSWORD", None)
+            try:
+                assert send_email.send_report_email(mode="run", reports_dir=str(rep_dir)) is False
+            finally:
+                if orig_pw is not None:
+                    os.environ["GMAIL_APP_PASSWORD"] = orig_pw
+
+            # 2) Con App Password con espacios -> los limpia y envia multipart con adjunto
+            sent: dict = {}
+
+            class _FakeSMTP:
+                def __init__(self, host, port, timeout=30):
+                    sent["host"] = (host, port)
+                def __enter__(self):
+                    return self
+                def __exit__(self, *a):
+                    return False
+                def login(self, user, pw):
+                    sent["login"] = (user, pw)
+                def send_message(self, msg):
+                    sent["msg"] = msg
+
+            orig_smtp = send_email.smtplib.SMTP_SSL
+            send_email.smtplib.SMTP_SSL = _FakeSMTP
+            os.environ["GMAIL_APP_PASSWORD"] = "abcd efgh ijkl mnop"
+            os.environ["RUN_URL"] = "https://github.com/MartinRamon/Stock-Agent-Sys/actions/runs/1"
+            try:
+                ok = send_email.send_report_email(mode="run", reports_dir=str(rep_dir))
+            finally:
+                send_email.smtplib.SMTP_SSL = orig_smtp
+                os.environ.pop("GMAIL_APP_PASSWORD", None)
+                os.environ.pop("RUN_URL", None)
+
+            assert ok is True
+            assert sent["host"] == ("smtp.gmail.com", 465)
+            assert sent["login"] == ("martinramonpardo1@gmail.com", "abcdefghijklmnop")
+            msg = sent["msg"]
+            assert msg["To"] == "martinramonpardo1@gmail.com"
+            assert "RISK_OFF" in msg["Subject"] and "2 ideas" in msg["Subject"] and "$0.084" in msg["Subject"], msg["Subject"]
+            attachments = list(msg.iter_attachments())
+            assert len(attachments) == 1 and attachments[0].get_filename().endswith(".html")
+        print("OK")
+        return True
+    except Exception as exc:
+        print(f"FAIL: {exc}")
+        return False
+
+
 def main() -> int:
     print("=" * 60)
     print(" Predictive-Quality & Production Upgrades Tests (offline)")
@@ -456,6 +529,7 @@ def main() -> int:
         test_p8_direct_openai_mode_and_fallback(),
         test_p9_residual_respects_exclusions(),
         test_p10_sector_cap_two_sectors_no_collapse(),
+        test_p11_send_email_script(),
     ]
     print("-" * 60)
     ok = sum(results)
