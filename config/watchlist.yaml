@@ -112,9 +112,8 @@ stock_screener:
 catalyst_screener:
   enabled: true
   earnings_within_days: 7         # earnings en los proximos OR ultimos 7 dias
-  news_max_queries: 12            # cuantos finalistas reciben noticias propias
-                                  # (los con earnings entran SIEMPRE, ademas de
-                                  # los primeros por momentum_score hasta el cap)
+  news_max_queries: 25            # cobertura completa de los 25 finalistas (2 runs/sem, muy bajo del limite 100/dia)
+  news_days_back: 5               # cubre el puente jueves->martes (5 dias naturales) sin puntos ciegos
   news_keywords:                  # palabras clave que disparan prioridad
     - "earnings beat"
     - "raises guidance"
@@ -176,26 +175,29 @@ analysis:
     enabled: true
     lookback_days: 14
 
-  # Pesos del composite score (pueden ser sobreescritos por auto-reweight)
-  weights:                        # para stocks small-cap
-    technical:   0.50             # timing es lo mas importante en small-cap
-    fundamental: 0.20             # growth>profit, peso bajo
-    sentiment:   0.30             # catalysts mueven precios pequenos
+  # Pesos del composite score (pueden ser sobreescritos por auto-reweight tras n>=100)
+  weights:                        # regimen risk_on_easing (timing lidera)
+    technical:   0.50
+    fundamental: 0.20
+    sentiment:   0.30
+  weights_defensive:              # regimenes high_rates / vol_inflection / risk_off (balance/calidad pesa mas)
+    technical:   0.35
+    fundamental: 0.40
+    sentiment:   0.25
 
 # --- Risk management (capa determinista) ---
 risk:
   default_target_pct: [25, 80]    # rango sugerido al LLM
-  default_stop_pct:   [-15, -25]
+  default_stop_pct:   [-8, -25]   # permite stops reales por ATR en valores menos volatiles (elimina zona muerta ATR<3.1%)
   default_horizon:    "weeks"     # days | weeks | months
   max_position_size_pct: 5.0      # ningun pick deberia ser >5% del portfolio
+  min_position_size_pct: 0.5      # suelo operable: evita micro-posiciones comidas por comisiones tras multiples trims
 
-  # --- Sizing DETERMINISTA por riesgo (produccion 2026-07) ---
-  # El LLM ya no decide cuanto apostar. Cada pick arriesga el MISMO % de
-  # capital: size = risk_per_trade_pct / |stop|, y el stop se ancla a la
-  # volatilidad real (ATR) del activo. El size sugerido por el LLM y su
-  # confianza solo pueden REDUCIR el resultado. Empezar conservador (0.25)
-  # y subir solo cuando el backtest lo justifique. 0 = desactivar (legacy).
-  risk_per_trade_pct: 0.25        # % del capital arriesgado por operacion
+  # --- Sizing DETERMINISTA por riesgo ---
+  # Cada pick arriesga el MISMO % de capital: size = risk_per_trade_pct / |stop|,
+  # y el stop se ancla a la volatilidad real (-3 x ATR%, rango -8% a -25%).
+  # Con 0.40%: stop -8% -> 5.0%, stop -16% -> 2.5%, stop -25% -> 1.6%.
+  risk_per_trade_pct: 0.40        # % del capital arriesgado por operacion
   atr_stop_multiple: 3.0          # stop = -3 x ATR%, clampeado a default_stop_pct
 
   # --- Veto por catalizadores negativos duros (produccion 2026-07) ---

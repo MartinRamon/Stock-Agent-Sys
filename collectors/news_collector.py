@@ -221,15 +221,16 @@ def fetch_all_news(
     *,
     ticker_names: Optional[dict[str, str]] = None,
     priority_tickers: Optional[set[str]] = None,
-    max_ticker_queries: int = 12,
+    max_ticker_queries: int = 25,
+    ticker_days_back: int = 5,
     use_yfinance_fallback: bool = True,
 ) -> dict:
     """
     Recolecta noticias del mercado general y por ticker (solo stocks).
     `priority_tickers` (con earnings/catalysts) tienen prioridad en NewsAPI.
-    Cualquier ticker que reciba < 3 articulos de NewsAPI (incluidos los que
-    quedan fuera de cuota) se complementa gratis con `fetch_yfinance_news`
-    para garantizar cobertura del 100% para `hard_negative_veto`.
+    `ticker_days_back=5` cubre el puente jueves->martes sin huecos.
+    Cualquier ticker que reciba < 3 articulos de NewsAPI se complementa gratis
+    con `fetch_yfinance_news` para garantizar cobertura del 100%.
     """
     market_query = "stock market earnings Federal Reserve inflation rates"
 
@@ -243,7 +244,7 @@ def fetch_all_news(
     ticker_news: dict[str, list[dict]] = {}
     for t in selected:
         q = _ticker_query(t, ticker_names.get(t))
-        ticker_news[t] = fetch_newsapi(q, days_back=3)
+        ticker_news[t] = fetch_newsapi(q, days_back=ticker_days_back)
 
     if use_yfinance_fallback and tickers:
         need_yf = [t for t in tickers if len(ticker_news.get(t) or []) < 3]

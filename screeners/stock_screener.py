@@ -292,68 +292,89 @@ def _bell(x: float, peak: float, half_width: float) -> float:
     return max(0.0, 1.0 - d)
 
 
+def _plateau(
+    x: float,
+    lo_zero: float,
+    lo_full: float,
+    hi_full: float,
+    hi_zero: float,
+    *,
+    high_floor: float = 0.0,
+) -> float:
+    """
+    Meseta normalizada [0.0..1.0]: 1.0 en [lo_full, hi_full], rampa lineal
+    fuera de la meseta, con suelo opcional `high_floor` por la derecha para no
+    castigar a 0 los breakouts fuertes (52w high / post-FDA).
+    """
+    if x <= lo_zero:
+        return 0.0
+    if x < lo_full:
+        return (x - lo_zero) / max(lo_full - lo_zero, 1e-9)
+    if x <= hi_full:
+        return 1.0
+    if x >= hi_zero:
+        return high_floor
+    frac = 1.0 - (x - hi_full) / max(hi_zero - hi_full, 1e-9)
+    return max(high_floor, high_floor + (1.0 - high_floor) * frac)
+
+
 def _momentum_score(data: dict, passed_reasons: list[str]) -> float:
     """
-    Score 0-100 para ordenar candidatos. Filosofia scout:
-      - Premia momentum TEMPRANO: pico ~+15% a 1mo, ~+25% a 3mo (no +49%)
-      - Volumen anomalo: lineal hasta 3x (un 5x es ya late)
-      - Posicion 52w: peak ~50% del rango (subiendo, mucho margen).
-        Tambien admite reversal desde 52w-low (zona <= 20%) con bonus
-        si volume_spike es alto (capitulacion tras bear).
-      - RSI: campana en 55 (zona breakout temprano). Penaliza > 75.
+    Score 0-100 para ordenar candidatos. Filosofia scout (sin contradiccion con 52w-high):
+      - Momentum 1m/3m con meseta: premia momentum temprano (+10..+30% 1m, +15..+45% 3m)
+        pero conserva suelo parcial en ganadores fuertes (+45%..+100%) en vez de darles 0.
+      - Volumen anomalo: lineal hasta 3x (cap en 30 pts).
+      - Posicion 52w: meseta amplia [0.45..0.90] para premiar tanto breakouts tempranos
+        como lideres en maximos de 52 semanas (George & Hwang 2004, alineado con
+        `near_52w_high_pct: 15`), mas zona de capitulacion/reversal [0.05..0.20].
+      - RSI: campana en 55; penaliza sobrecompra extrema > 80.
     """
     score = 0.0
 
-    # --- 1) MOMENTUM: campana, no rampa lineal ---
-    # Si subio el doble del peak, quedan margen pero menos que en peak.
-    # +50% en 1mo es senal late; +15% es ideal scout.
+    # --- 1) MOMENTUM: meseta con suelo parcial en ganadores fuertes ---
     ret_1mo = data.get("return_1mo")
     ret_3mo = data.get("return_3mo")
     mom_score = 0.0
     if ret_1mo is not None:
-        mom_score += _bell(ret_1mo, peak=15.0, half_width=30.0) * 22   # 0-22
+        mom_score += _plateau(ret_1mo, -10.0, 10.0, 30.0, 65.0, high_floor=0.35) * 22
     if ret_3mo is not None:
-        mom_score += _bell(ret_3mo, peak=25.0, half_width=50.0) * 18   # 0-18
+        mom_score += _plateau(ret_3mo, -15.0, 15.0, 45.0, 110.0, high_floor=0.35) * 18
     score += mom_score   # 0-40
 
     # --- 2) VOLUMEN ANOMALO ---
     vs = data.get("volume_spike") or 1.0
-    # 1x = 0, 3x = 30 (peak), 5x+ = 30 (cap, no penalizar pero no rewardar mas)
     if vs <= 3:
         score += max((vs - 1) / 2, 0) * 30
     else:
         score += 30.0
-    # Si volumen esta colapsando (<0.5x), penalizacion (no convencimiento)
     if vs < 0.5:
         score -= 8
 
-    # --- 3) POSICION 52w: dos sweet spots (breakout temprano + reversal) ---
+    # --- 3) POSICION 52w: meseta breakout + 52w-high (0.45..0.90) + reversal ---
     pct_high = data.get("pct_from_52w_high")  # negativo o cero
-    pct_low  = data.get("pct_from_52w_low")    # positivo (% por encima del min)
+    pct_low  = data.get("pct_from_52w_low")   # positivo (% por encima del min)
 
     if pct_low is not None and pct_high is not None and (pct_low + abs(pct_high)) > 0:
         position = pct_low / (pct_low + abs(pct_high))   # 0 = en min, 1 = en max
 
-        # Sweet spot 1: 0.40-0.65 (cuerpo del rango, queda recorrido)
-        breakout_zone = _bell(position, peak=0.55, half_width=0.30)
+        # Meseta amplia: cuerpo de tendencia Y cerca de maximos 52w (hasta -10% del max)
+        breakout_zone = _plateau(position, 0.20, 0.45, 0.90, 1.02, high_floor=0.60)
         # Sweet spot 2: 0.05-0.20 (capitulacion / inicio de reversal)
         reversal_zone = _bell(position, peak=0.10, half_width=0.20)
-        # Penalizacion si en max (>0.92)
-        overext_penalty = max(position - 0.90, 0) * 50  # hasta 5 a position=1.0
+        # Penalizacion suave solo en extremos verticales (>0.96) con RSI alto
+        overext_penalty = max(position - 0.96, 0) * 75  # max ~3 pts en position=1.0
 
-        # El reversal solo cuenta si hay volumen o RSI saliendo de oversold
         rsi = data.get("rsi_14") or 50
         reversal_volume_bonus = (data.get("volume_spike") or 1) >= 1.5
-        reversal_rsi_bonus = 30 < rsi < 50  # saliendo de oversold
+        reversal_rsi_bonus = 30 < rsi < 50
         if not (reversal_volume_bonus or reversal_rsi_bonus):
             reversal_zone *= 0.4
 
         zone_score = max(breakout_zone, reversal_zone) * 30 - overext_penalty
         score += zone_score
     elif pct_high is not None:
-        # Si solo tenemos pct_from_52w_high (cerca del maximo)
-        if pct_high >= -10:
-            score += 5  # cerca del max es cualidad scout (potencial breakout)
+        if pct_high >= -15:
+            score += 12
 
     # --- 4) RSI: campana en 55 ---
     rsi = data.get("rsi_14") or 50

@@ -151,6 +151,7 @@ def _read_cfg(risk_cfg: dict) -> dict:
         "target_floor": target_floor,
         "target_ceil": float(risk_cfg.get("max_target_pct", _DEF_TARGET_CEIL)),
         "hard_max": float(risk_cfg.get("max_position_size_pct", _DEF_MAX_POSITION)),
+        "min_position": float(risk_cfg.get("min_position_size_pct", 0.0)),
         "min_asym": float(risk_cfg.get("min_asymmetry_ratio", _DEF_MIN_ASYMMETRY)),
         "max_sector": float(risk_cfg.get("max_sector_exposure_pct", _DEF_MAX_SECTOR)),
         "max_gross": float(risk_cfg.get("max_gross_exposure_pct", _DEF_MAX_GROSS)),
@@ -440,6 +441,12 @@ def apply_risk_management(
 
         if asym < c["min_asym"]:
             adjustments.append(f"{t}: DESCARTADO (asymmetry {asym} < {c['min_asym']})")
+            continue
+        if c["min_position"] > 0 and p["suggested_position_size_pct"] < c["min_position"]:
+            adjustments.append(
+                f"{t}: DESCARTADO (position size {p['suggested_position_size_pct']}% "
+                f"< minimo operable {c['min_position']}%)"
+            )
             continue
         kept.append(p)
 
