@@ -124,7 +124,7 @@ PRINCIPIOS RECTORES:
      y correlacion alta (dos picks del mismo sector con beta_vs_spy > 1.5).
 
 NOTA DE ARQUITECTURA: la capa determinista de riesgo calculara automaticamente el stop por ATR
-(-3xATR%, rango -15% a -25%), la asimetria (target/|stop| >= 2.5), el position size por riesgo
+(-3xATR%, rango -8% a -25%), la asimetria (target/|stop| >= 2.5), el position size por riesgo
 fijo y la exposicion sectorial. NO devuelvas esos campos ni repitas los sub-scores: centra tu
 salida en la seleccion, la tesis y el target de upside realista.
 
@@ -153,9 +153,9 @@ Devuelve UNICAMENTE este JSON valido:
   "portfolio_note": "<correlaciones entre picks, exposicion sectorial y gestion de cartera>"
 }
 
-GUIA DE `suggested_target_pct` (recuerda que el stop determinista sera entre -15% y -25% y exigimos target/|stop| >= 2.5):
-  - 40-55% para momentum_continuation con ATR moderado
-  - 50-80% para early_breakout y squeeze_release
+GUIA DE `suggested_target_pct` (recuerda que el stop determinista sera -3xATR% en rango -8% a -25% y exigimos target/|stop| >= 2.5):
+  - 25-45% para valores de volatilidad moderada (ATR 2-3.5%) o momentum_continuation
+  - 45-80% para early_breakout y squeeze_release
   - 70-120% para catalyst_play con asimetria extrema
   Si un activo no justifica un target realista que alcance asimetria >= 2.5 con su ATR, NO lo incluyas.
 

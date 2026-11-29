@@ -343,16 +343,39 @@ def _load_universe(path: str = "config/universe.yaml") -> dict:
         return yaml.safe_load(f)
 
 
-def _resolve_stock_weights(watchlist: dict, run_id: str) -> dict:
-    """Si hay pesos aprendidos en BD para stocks los usa; si no, usa el YAML."""
-    yaml_stock = watchlist["analysis"]["weights"]
+def _resolve_stock_weights(
+    watchlist: dict,
+    run_id: str,
+    market_regime: dict | None = None,
+) -> dict:
+    """
+    Si hay pesos aprendidos en BD (n>=100) los usa; si no, selecciona los pesos
+    del YAML adaptados al regimen macro:
+      - risk_on_easing -> `weights` (50/20/30, momentum/timing lidera)
+      - selective_high_rates / vol_inflection / risk_off_stress ->
+        `weights_defensive` (35/40/25, calidad/balance fundamental pesa mas)
+    """
+    analysis_cfg = watchlist["analysis"]
+    yaml_stock = analysis_cfg["weights"]
+    yaml_defensive = analysis_cfg.get("weights_defensive")
     stock_w = get_active_weights("stock")
     stock_active = {k: v for k, v in stock_w.items() if isinstance(v, (int, float))}
-    stock_final = stock_active if stock_w.get("_source", "").startswith("learned") else yaml_stock
-    logger.info(
-        "[%s] Weights -- stock: %s (%s)",
-        run_id, stock_final, stock_w.get("_source", "default"),
-    )
+
+    if stock_w.get("_source", "").startswith("learned"):
+        stock_final = stock_active
+        src = stock_w.get("_source", "learned")
+    else:
+        detailed = (market_regime or {}).get("detailed_regime")
+        if yaml_defensive and detailed in (
+            "selective_high_rates", "vol_inflection", "risk_off_stress",
+        ):
+            stock_final = yaml_defensive
+            src = f"yaml_defensive ({detailed})"
+        else:
+            stock_final = yaml_stock
+            src = f"yaml_default ({detailed or 'default'})"
+
+    logger.info("[%s] Weights -- stock: %s (%s)", run_id, stock_final, src)
     return stock_final
 
 
@@ -489,12 +512,14 @@ def collect_data_node(state: PipelineState) -> dict:
         for t in finalist_tickers
         if t in stocks
     }
-    news_max_q = int(catalyst_cfg.get("news_max_queries", 12))
+    news_max_q = int(catalyst_cfg.get("news_max_queries", 25))
+    news_days_back = int(catalyst_cfg.get("news_days_back", 5))
     news = fetch_all_news(
         finalist_tickers,
         ticker_names=ticker_names,
         priority_tickers=set(earnings.keys()),
         max_ticker_queries=news_max_q,
+        ticker_days_back=news_days_back,
     )
 
     catalysts: dict[str, dict] = {}
@@ -558,7 +583,7 @@ def collect_data_node(state: PipelineState) -> dict:
     except Exception as exc:
         logger.debug("[%s] Calibration brief skipped: %s", state["run_id"], exc)
 
-    stock_weights = _resolve_stock_weights(cfg, state["run_id"])
+    stock_weights = _resolve_stock_weights(cfg, state["run_id"], market_regime=market_regime)
 
     logger.info(
         "[%s] [DONE] %d stocks, %d market news, %d catalysts",

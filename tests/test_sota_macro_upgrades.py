@@ -346,6 +346,74 @@ def test_r8_r9_calibration_brier_and_regime_breakdown() -> bool:
         return False
 
 
+def test_decree_fixes_dead_zone_plateau_and_weights() -> bool:
+    print("[7] Eliminacion decretos: sin zona muerta ATR, meseta 52w-high, min_size y pesos por regimen...", end=" ")
+    try:
+        from agents.supervisor_agent import _resolve_stock_weights
+        from analysis.risk_manager import apply_risk_management
+        from screeners.stock_screener import _momentum_score
+
+        # 1) Stop [-8, -25] elimina zona muerta para calidad con ATR=2.8%
+        risk_cfg = {
+            "default_target_pct": [25, 80],
+            "default_stop_pct": [-8, -25],
+            "max_position_size_pct": 5.0,
+            "min_position_size_pct": 0.5,
+            "risk_per_trade_pct": 0.40,
+            "atr_stop_multiple": 3.0,
+            "atr_target_cap_enabled": True,
+        }
+        kept, adj = apply_risk_management(
+            [{"ticker": "QUAL", "confidence": 0.80, "time_horizon": "weeks", "suggested_target_pct": 28.0}],
+            {"QUAL": "Healthcare"}, risk_cfg, atr_map={"QUAL": 2.8},
+        )
+        assert len(kept) == 1, adj
+        assert kept[0]["suggested_stoploss_pct"] == -8.4, kept[0]
+        assert kept[0]["asymmetry_ratio"] >= 3.0, kept[0]
+        assert kept[0]["suggested_position_size_pct"] >= 3.5, kept[0]
+
+        # 2) min_position_size_pct descarta micro-posiciones tras trims apilados
+        kept_micro, adj_micro = apply_risk_management(
+            [{"ticker": "MICRO", "confidence": 0.70, "time_horizon": "weeks",
+              "suggested_target_pct": 70.0, "_critique": "trim"}],
+            {}, risk_cfg,
+            atr_map={"MICRO": 8.0},  # stop -24% -> base size 1.67% -> trim 0.83% -> earnings 0.42% < 0.5% -> fuera!
+            catalysts_map={"MICRO": {"binary_earnings_risk": True, "earnings": {"days_to": 2}}},
+        )
+        assert kept_micro == [], kept_micro
+        assert any("minimo operable" in a for a in adj_micro), adj_micro
+
+        # 3) Meseta _momentum_score: 52w-high (position~0.88) y ganador +50% 1m NO sacan 0
+        near_high = {
+            "return_1mo": 50.0, "return_3mo": 80.0, "volume_spike": 2.0,
+            "pct_from_52w_high": -8.0, "pct_from_52w_low": 60.0, "rsi_14": 62.0,
+        }
+        sc = _momentum_score(near_high, ["near_52w_high", "ret_1mo>=5%"])
+        assert sc >= 60.0, sc
+
+        # 4) Pesos adaptativos al regimen macro
+        from agents import supervisor_agent as sup
+        wl = {
+            "analysis": {
+                "weights": {"technical": 0.50, "fundamental": 0.20, "sentiment": 0.30},
+                "weights_defensive": {"technical": 0.35, "fundamental": 0.40, "sentiment": 0.25},
+            }
+        }
+        orig_gaw = sup.get_active_weights
+        sup.get_active_weights = lambda at: {"technical": 0.50, "fundamental": 0.20, "sentiment": 0.30, "_source": "default_hardcoded"}
+        try:
+            w_on = sup._resolve_stock_weights(wl, "r", {"detailed_regime": "risk_on_easing"})
+            w_def = sup._resolve_stock_weights(wl, "r", {"detailed_regime": "selective_high_rates"})
+        finally:
+            sup.get_active_weights = orig_gaw
+        assert w_on["technical"] == 0.50 and w_def["fundamental"] == 0.40, (w_on, w_def)
+        print("OK")
+        return True
+    except Exception as exc:
+        print(f"FAIL: {exc}")
+        return False
+
+
 def main() -> int:
     print("=" * 60)
     print(" SOTA & Macro Upgrades Tests (R1-R9, offline)")
@@ -357,6 +425,7 @@ def main() -> int:
         test_r4_sec_8k_and_424b5_risk_integration(),
         test_r5_r6_critic_and_cross_sectional(),
         test_r8_r9_calibration_brier_and_regime_breakdown(),
+        test_decree_fixes_dead_zone_plateau_and_weights(),
     ]
     print("-" * 60)
     ok = sum(results)
