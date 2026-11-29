@@ -476,11 +476,8 @@ def _aggregate_verdicts(rows) -> list[dict]:
 
 def compute_critic_scorecard(horizon: int = DEFAULT_HORIZON) -> list[dict]:
     """
-    Hit-rate del critico adversarial medido contra shadow_results: retorno
-    forward por veredicto (keep/trim/veto). Si los 'veto' NO rinden peor que
-    los 'keep', el critico no anade valor; si rinden mucho peor, esta
-    funcionando y se le puede dar mas poder. Shadow es la unica via de medir
-    los vetados: por definicion nunca llegan a top_picks/backtest_results.
+    Hit-rate del critico adversarial medido contra shadow_results (solo stocks):
+    retorno forward por veredicto (keep/trim/veto).
     """
     with get_session() as session:
         rows = (
@@ -493,6 +490,7 @@ def compute_critic_scorecard(horizon: int = DEFAULT_HORIZON) -> list[dict]:
                 ShadowResult.analysis_id == AssetAnalysis.id,
                 ShadowResult.horizon_days == horizon,
             ))
+            .filter(AssetAnalysis.asset_type == "stock")
             .all()
         )
     return _aggregate_verdicts(rows)
@@ -504,14 +502,11 @@ def compute_selection_value(
     min_rows: int = 12,
 ) -> Optional[dict]:
     """
-    ¿Anaden valor la sintesis (Opus) y el critico sobre el composite puro?
-    Con retornos SHADOW homogeneos (buy&hold, sin stops) compara:
+    ¿Anaden valor la sintesis y el critico sobre el composite puro?
+    Con retornos SHADOW homogeneos (solo stocks, buy&hold sin stops) compara:
       mean_all            media de TODOS los analizados
       mean_top_composite  media del top-k por composite de cada run
-                          (seleccion mecanica, sin LLM de sintesis)
       mean_picks          media de los que acabaron siendo top picks
-    Si mean_picks <= mean_top_composite de forma persistente, la capa de
-    sintesis+critico es coste sin valor de seleccion (mejor saberlo pronto).
     Devuelve None con menos de `min_rows` filas shadow.
     """
     with get_session() as session:
@@ -522,11 +517,14 @@ def compute_selection_value(
             )
             .join(ShadowResult, ShadowResult.analysis_id == AssetAnalysis.id)
             .filter(ShadowResult.horizon_days == horizon)
+            .filter(AssetAnalysis.asset_type == "stock")
             .all()
         )
         picked = {
             (p.run_id, (p.ticker or "").upper())
-            for p in session.query(TopPick.run_id, TopPick.ticker).all()
+            for p in session.query(TopPick.run_id, TopPick.ticker)
+            .filter(TopPick.asset_type == "stock")
+            .all()
         }
 
     rows = [r for r in rows if r[3] is not None]
@@ -644,11 +642,11 @@ def compute_suggested_weights(
 
 def auto_reweight(horizon: int = DEFAULT_HORIZON) -> dict:
     """
-    Calcula y persiste pesos nuevos para stocks y crypto si hay datos suficientes.
+    Calcula y persiste pesos nuevos para stocks si hay datos suficientes.
     Devuelve un dict con lo aplicado.
     """
     applied: dict = {}
-    for asset_type in ("stock", "crypto"):
+    for asset_type in ("stock",):
         suggested = compute_suggested_weights(horizon, asset_type)
         if suggested is None:
             continue
@@ -675,19 +673,22 @@ def auto_reweight(horizon: int = DEFAULT_HORIZON) -> dict:
 # ============================================================
 # Reporte completo
 # ============================================================
-def build_report(asset_type: Optional[str] = None) -> PerformanceReport:
-    """Construye el reporte completo de performance."""
+def build_report(asset_type: Optional[str] = "stock") -> PerformanceReport:
+    """Construye el reporte completo de performance (solo stocks por defecto)."""
+    effective_type = asset_type or "stock"
     with get_session() as session:
-        total = session.query(TopPick).count()
-        backtested = session.query(TopPick).filter_by(backtested=True).count()
+        total = session.query(TopPick).filter_by(asset_type=effective_type).count()
+        backtested = (
+            session.query(TopPick)
+            .filter_by(asset_type=effective_type, backtested=True)
+            .count()
+        )
 
-    horizons = compute_horizon_stats(asset_type)
-    contributions = compute_agent_contributions(DEFAULT_HORIZON, asset_type)
-    # asset_type se propaga tambien aqui: antes el filtro del CLI
-    # (--asset-type) se ignoraba en calibracion y mejores/peores picks.
-    calibration = compute_calibration(DEFAULT_HORIZON, asset_type=asset_type)
-    best, worst = top_bottom_picks(DEFAULT_HORIZON, asset_type=asset_type)
-    suggested = compute_suggested_weights(DEFAULT_HORIZON, asset_type or "stock") or {}
+    horizons = compute_horizon_stats(effective_type)
+    contributions = compute_agent_contributions(DEFAULT_HORIZON, effective_type)
+    calibration = compute_calibration(DEFAULT_HORIZON, asset_type=effective_type)
+    best, worst = top_bottom_picks(DEFAULT_HORIZON, asset_type=effective_type)
+    suggested = compute_suggested_weights(DEFAULT_HORIZON, effective_type) or {}
 
     return PerformanceReport(
         total_picks=total,

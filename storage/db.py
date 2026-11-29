@@ -78,8 +78,18 @@ class AgentRun(Base):
     error       = Column(Text, nullable=True)
 
     n_stocks    = Column(Integer, default=0)
+    # Columna historica conservada para compatibilidad con BDs SQLite existentes.
     n_crypto    = Column(Integer, default=0)
     n_news      = Column(Integer, default=0)
+
+    # Telemetria de uso y coste LLM por run (auditoria de costes)
+    llm_calls           = Column(Integer, default=0)
+    input_tokens        = Column(Integer, default=0)
+    cached_tokens       = Column(Integer, default=0)
+    output_tokens       = Column(Integer, default=0)
+    reasoning_tokens    = Column(Integer, default=0)
+    estimated_cost_usd  = Column(Float, nullable=True)
+    cost_breakdown_json = Column(Text, nullable=True)
 
 
 class AssetAnalysis(Base):
@@ -308,12 +318,46 @@ def _migrate_sqlite() -> None:
             ))
         logger.info("Migrated backtest_results: added exec_entry_price column")
 
+    # Migracion idempotente para telemetria de costes LLM en agent_runs.
+    run_cols = _existing_columns("agent_runs")
+    if run_cols:
+        additions = [
+            ("llm_calls", "INTEGER DEFAULT 0"),
+            ("input_tokens", "INTEGER DEFAULT 0"),
+            ("cached_tokens", "INTEGER DEFAULT 0"),
+            ("output_tokens", "INTEGER DEFAULT 0"),
+            ("reasoning_tokens", "INTEGER DEFAULT 0"),
+            ("estimated_cost_usd", "FLOAT"),
+            ("cost_breakdown_json", "TEXT"),
+        ]
+        for col_name, col_type in additions:
+            if col_name not in run_cols:
+                with engine.begin() as conn:
+                    conn.execute(text(
+                        f"ALTER TABLE agent_runs ADD COLUMN {col_name} {col_type}"
+                    ))
+                logger.info("Migrated agent_runs: added %s column", col_name)
+
 
 def init_db() -> None:
     os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
     Base.metadata.create_all(engine)
     _migrate_sqlite()
     logger.info("Database initialized at %s", DB_PATH)
+
+
+def checkpoint_db() -> None:
+    """
+    Fuerza un `PRAGMA wal_checkpoint(TRUNCATE)` para consolidar los ficheros
+    -wal/-shm dentro del unico fichero `storage/agents.db`. Esencial antes de
+    persistir la BD entre ejecuciones efimeras en GitHub Actions.
+    """
+    from sqlalchemy import text
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("PRAGMA wal_checkpoint(TRUNCATE)"))
+    except Exception as exc:
+        logger.debug("SQLite WAL checkpoint skipped: %s", exc)
 
 
 # ============================================================
@@ -324,8 +368,7 @@ def init_db() -> None:
 # YAML y aun no hay pesos aprendidos. Debe reflejar la filosofia scout actual
 # (config/watchlist.yaml: stock 50/20/30) y no los pesos blue-chip pre-pivot.
 DEFAULT_WEIGHTS = {
-    "stock":  {"technical": 0.50, "fundamental": 0.20, "sentiment": 0.30},
-    "crypto": {"technical": 0.50, "fundamental": 0.15, "sentiment": 0.35},
+    "stock": {"technical": 0.50, "fundamental": 0.20, "sentiment": 0.30},
 }
 
 

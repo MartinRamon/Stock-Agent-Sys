@@ -1,12 +1,11 @@
 """
-Agente de analisis fundamental.
-Modelo: Claude Sonnet 4.6 via alias 'mid-agent'.
+Agente de analisis fundamental (solo stocks).
+Modelo: GPT-6.2 Sol (`reasoning_effort: low`) via alias 'mid-agent'.
+Se ejecuta en la segunda etapa del embudo (top-K tras Tecnico + Sentimiento).
 """
 from __future__ import annotations
 
-import json
-
-from agents.base_agent import BaseAgent
+from agents.base_agent import BaseAgent, compact_json_no_nulls
 
 SYSTEM_PROMPT = """Eres un analista fundamental con FILOSOFIA GROWTH, no value.
 
@@ -83,6 +82,14 @@ PENALIZA (0-3):
 BONUS sobre el score base (sumar al criterio fundamental, max +2):
   - +1 si short_pct_float > 0.20 (squeeze setup pendiente)
   - +1 si insider_transactions.n_buys >= 2 con value_usd > 100k
+  - +1 si sue_score >= 1.5 (sorpresa de beneficios estandarizada reciente / PEAD)
+
+CAJA Y RUNWAY DETERMINISTA (usa estos campos reales si vienen presentes):
+- `cash_runway_months` y `runway_status` (`cash_flow_positive|strong|adequate|tight|critical`):
+  anclan `financial_runway` a datos reales de `total_cash` y `free_cashflow`/`operating_cashflow`.
+  Si `runway_status` es `critical` (<6 meses) o `tight` (<12 meses) con perdidas, alerta
+  explicitamente del riesgo de dilucion.
+- `ev_to_revenue` y `gross_margin` son mas fiables que PE para empresas growth pre-profit.
 
 UNIDADES (importante para no malinterpretar):
 - debt_to_equity viene como RATIO: 0.5 = 50% deuda/equity, 1.5 = 150%, 5 = 500%.
@@ -107,19 +114,18 @@ class FundamentalAgent(BaseAgent):
             name="FundamentalAgent",
             model_alias="mid-agent",
             system_prompt=SYSTEM_PROMPT,
-            # Sonnet se llama ~1 vez por stock (23+ /run) con el MISMO system
-            # prompt grande -> prompt caching ahorra ~90% de esos tokens de input.
-            cache_system=True,
         )
 
     def analyze(self, ticker: str, fundamentals: dict, meta: dict) -> dict:
         prompt = (
             f"Analiza los fundamentales de {ticker} ({meta.get('name', ticker)}).\n"
             f"Sector: {meta.get('sector')} | Pais: {meta.get('country')} | "
-            f"Moneda: {meta.get('currency')} | Exchange: {meta.get('exchange')}\n\n"
-            f"Ratios:\n{json.dumps(fundamentals, indent=2, default=str)}\n\n"
+            f"Moneda: {meta.get('currency')} | Exchange: {meta.get('exchange')}\n"
+            f"Ratios: {compact_json_no_nulls(fundamentals)}\n"
             "Devuelve SOLO el JSON de analisis."
         )
-        result = self.call_with_json_output(prompt, max_tokens=1500)
+        # 4096: GPT-6.2 Sol con reasoning_effort="low" consume presupuesto de
+        # razonamiento + JSON final dentro de max_tokens.
+        result = self.call_with_json_output(prompt, max_tokens=4096)
         result["ticker"] = ticker
         return result

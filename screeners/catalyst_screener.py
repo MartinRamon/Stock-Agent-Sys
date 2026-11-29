@@ -42,7 +42,8 @@ def _earnings_for_ticker(ticker: str, days_window: int, now: datetime) -> Option
                 return ticker, {
                     "earnings_date": d.strftime("%Y-%m-%d"),
                     "days_to": diff,
-                    "context": "upcoming" if diff > 0 else "recent",
+                    # diff >= 0 (hoy o proximo) = riesgo binario de gap; diff < 0 = PEAD post-earnings
+                    "context": "upcoming" if diff >= 0 else "recent",
                 }
     except Exception as exc:
         logger.debug("earnings lookup %s failed: %s", ticker, exc)
@@ -113,16 +114,34 @@ def find_news_catalysts(
 def merge_catalysts(
     earnings: dict[str, dict],
     news: dict[str, list[str]],
+    *,
+    binary_earnings_window_days: int = 5,
 ) -> dict[str, dict]:
-    """Combina ambas fuentes en un mapping unico {ticker: {earnings, news_kw}}."""
+    """
+    Combina earnings y news keywords en un mapping unico por ticker.
+    Separa explicitamente:
+      - `earnings` con context == "recent" (post-earnings -> PEAD confirmado): +12 boost
+      - `earnings` con context == "upcoming" (0 <= days_to <= binary_window):
+        riesgo binario de gap que puede saltar el stop -> `binary_earnings_risk=True`
+        y boost bajo (+2, solo para garantizar cobertura de noticias sin premiar apuesta binaria).
+    """
     all_tickers = set(earnings.keys()) | set(news.keys())
     out: dict[str, dict] = {}
     for t in all_tickers:
+        earn = earnings.get(t)
+        is_recent = bool(earn and earn.get("context") == "recent")
+        days_to = earn.get("days_to") if earn else None
+        is_binary_upcoming = bool(
+            earn
+            and earn.get("context") == "upcoming"
+            and days_to is not None
+            and 0 <= int(days_to) <= binary_earnings_window_days
+        )
+        earn_boost = 12 if is_recent else (2 if earn else 0)
         out[t] = {
-            "earnings": earnings.get(t),
+            "earnings": earn,
+            "binary_earnings_risk": is_binary_upcoming,
             "news_keywords": news.get(t, []),
-            "priority_boost": (
-                (10 if t in earnings else 0) + len(news.get(t, [])) * 5
-            ),
+            "priority_boost": earn_boost + len(news.get(t, [])) * 5,
         }
     return out

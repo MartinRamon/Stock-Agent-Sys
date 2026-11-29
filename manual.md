@@ -14,14 +14,14 @@ Si solo tienes una tarde, sigue las secciones 1 → 6 en orden y estaras operati
 | Necesidad | Minimo para arrancar |
 |---|---|
 | **Software** | Python 3.11+ (probado en 3.12), Docker Desktop, conexion a internet |
-| **Claves OBLIGATORIAS** | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` |
+| **Claves OBLIGATORIAS** | `OPENAI_API_KEY` (100% OpenAI: `gpt-6-luna`, `gpt-6.2-sol`, `gpt-6.1-terra`) |
 | **Claves recomendadas** | `NEWS_API_KEY` (sentiment), `SEC_EDGAR_USER_AGENT` (fundamentales) |
 | **Claves opcionales** | `ALPHA_VANTAGE_KEY` (oraculo de delisting), `E2B_API_KEY` (solo comando `optimize`) |
 | **Tiempo de setup** | ~20-30 min (la mayoria es crear cuentas para las API keys) |
-| **Coste** | Las APIs tienen tier gratuito. El gasto real son los tokens LLM de `run` (~unos centimos a pocos $ por ejecucion, segun nº de candidatos) |
+| **Coste** | Las APIs de datos tienen tier gratuito. Con el embudo 2 etapas y modelos GPT-6 balanceados, un `run` completo ronda ~$0.08-$0.10 en tokens OpenAI. |
 
-Datos de mercado (precios, crypto, on-chain, short interest) **no necesitan clave**:
-yfinance, CoinGecko, DefiLlama, FINRA y Binance (via ccxt) son gratuitos y sin registro.
+Datos de mercado (precios, short interest, SEC EDGAR) **no necesitan clave de pago**:
+yfinance, FINRA y SEC EDGAR son gratuitos (Polygon opcional en free tier).
 
 ---
 
@@ -42,15 +42,13 @@ yfinance, CoinGecko, DefiLlama, FINRA y Binance (via ccxt) son gratuitos y sin r
 
 | Clave (.env) | ¿Obligatoria? | Para que se usa | Donde conseguirla |
 |---|---|---|---|
-| `ANTHROPIC_API_KEY` | **SI** | Agente fundamental (Sonnet 4.6) + sintesis final (Opus 4.8). Sin ella el pipeline no decide picks. | https://console.anthropic.com/ |
-| `OPENAI_API_KEY` | **SI** | Agente tecnico y de sentimiento (gpt-4o-mini), critico adversarial (gpt-5.5) y fallbacks. Sin ella no hay analisis tecnico/sentiment ni pre-mortem. | https://platform.openai.com/api-keys |
-| ~~`GOOGLE_API_KEY`~~ | No | **Ya no se usa** (tecnico+sentiment migrados a gpt-4o-mini). Puedes dejarla vacia. | — |
+| `OPENAI_API_KEY` | **SI** | Todos los agentes: tecnico/sentiment (`gpt-6-luna`), fundamental/sintesis (`gpt-6.2-sol`), critico (`gpt-6.1-terra`) y fallbacks. | https://platform.openai.com/api-keys |
 | `NEWS_API_KEY` | Recomendada | Noticias para el SentimentAgent y los catalizadores. Sin ella el sentiment se degrada (menos contexto de catalysts). | https://newsapi.org/register |
 | `SEC_EDGAR_USER_AGENT` | Recomendada | Fundamentales fiables + insiders (Form 4) via SEC EDGAR. **Formato obligatorio: `Nombre Apellido email@dominio.com`** (EDGAR bloquea la IP si no te identificas). Sin ella se usa solo yfinance. | Gratis, solo tu nombre real + email |
 | `ALPHA_VANTAGE_KEY` | Opcional | Oraculo de desempate del backtester: confirma un delisting antes de grabar un -100% (protege Sortino/MaxDD/auto-reweight de falsos positivos de Yahoo). Sin ella, los delistings dudosos se reintentan en vez de grabarse. | https://www.alphavantage.co/support/#api-key |
 | `E2B_API_KEY` | Opcional | Solo para `python main.py optimize` (optimizacion de cartera en sandbox). No afecta al pipeline diario. | https://e2b.dev |
 
-**Para empezar mañana, el minimo viable es `ANTHROPIC_API_KEY` + `OPENAI_API_KEY`.**
+**Para empezar, el minimo viable es `OPENAI_API_KEY`.**
 Las recomendadas mejoran calidad y robustez; las opcionales son features puntuales.
 
 ---
@@ -227,5 +225,5 @@ python main.py reweight             # aplica los pesos aprendidos
 
 ---
 
-_Stack: LangGraph · LiteLLM (proxy Docker) · yfinance · CoinGecko · pandas-ta · ccxt ·
-APScheduler · SQLite · Typer + Rich. Modelos: gpt-4o-mini (técnico/sentiment), Claude Sonnet 4.6 (fundamental), Claude Opus 4.8 (síntesis), GPT-5.5 (crítico)._
+_Stack: LangGraph · LiteLLM (proxy Docker) · yfinance · Polygon · pandas-ta ·
+APScheduler · SQLite · Typer + Rich. Modelos (100% OpenAI): gpt-6-luna (técnico/sentiment), gpt-6.2-sol (fundamental top-10 + síntesis), gpt-6.1-terra (crítico)._

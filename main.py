@@ -69,16 +69,13 @@ def cmd_run() -> None:
     init_db()
     watchlist = _load_watchlist()
 
-    # En el modo SCOUT (post-pivote Fase 3) el watchlist no contiene listas
-    # de tickers fijas, sino criterios de screening. Mostramos esos.
-    stock_cfg  = watchlist.get("stock_screener",  {})
-    crypto_cfg = watchlist.get("crypto_screener", {})
+    stock_cfg = watchlist.get("stock_screener", {})
+    funnel_cfg = watchlist.get("analysis", {}).get("fundamental_funnel", {}) or {}
     console.print(Panel.fit(
-        "[bold cyan]Lanzando pipeline multi-agente (small-cap scout)...[/bold cyan]\n"
+        "[bold cyan]Lanzando pipeline multi-agente (small-cap stock scout)...[/bold cyan]\n"
         f"Stock screener: max {stock_cfg.get('max_candidates', 25)} candidatos "
         f"(${stock_cfg.get('min_market_cap', 0)/1e6:.0f}M-${stock_cfg.get('max_market_cap', 0)/1e9:.0f}B)\n"
-        f"Crypto screener: max {crypto_cfg.get('max_candidates', 10)} candidatos "
-        f"(rank {crypto_cfg.get('min_market_cap_rank', 30)}-{crypto_cfg.get('max_market_cap_rank', 150)})",
+        f"Embudo fundamental: top {funnel_cfg.get('top_k', 10)} -> gpt-6.2-sol (100% OpenAI)",
         border_style="cyan",
     ))
 
@@ -124,7 +121,8 @@ def cmd_status(n: int = typer.Option(5, help="Numero de runs a mostrar")) -> Non
         run_tbl.add_column("Estado")
         run_tbl.add_column("Duracion")
         run_tbl.add_column("Stocks")
-        run_tbl.add_column("Crypto")
+        run_tbl.add_column("LLM calls", justify="right")
+        run_tbl.add_column("Coste", justify="right")
         run_tbl.add_column("Report")
 
         for r in runs:
@@ -138,7 +136,8 @@ def cmd_status(n: int = typer.Option(5, help="Numero de runs a mostrar")) -> Non
                 f"[{color}]{r.status}[/{color}]",
                 f"{r.duration_s:.0f}s" if r.duration_s else "-",
                 str(r.n_stocks or 0),
-                str(r.n_crypto or 0),
+                str(r.llm_calls or 0) if r.llm_calls else "-",
+                f"${r.estimated_cost_usd:.4f}" if r.estimated_cost_usd is not None else "-",
                 Path(r.report_path).name if r.report_path else "-",
             )
         console.print(run_tbl)
@@ -340,21 +339,18 @@ def cmd_last_report() -> None:
 
 # ============================================================
 @app.command("performance")
-def cmd_performance(
-    asset_type: str = typer.Option(None, help="Filtrar por tipo: stock | crypto"),
-) -> None:
-    """Dashboard completo de rendimiento del seleccionador."""
+def cmd_performance() -> None:
+    """Dashboard completo de rendimiento del seleccionador (solo stocks)."""
     from analysis.performance import build_report
     from storage.db import init_db
 
     init_db()
-    rep = build_report(asset_type=asset_type)
+    rep = build_report(asset_type="stock")
 
     console.print(Panel.fit(
-        f"[bold cyan]Performance del seleccionador[/bold cyan]\n"
+        f"[bold cyan]Performance del seleccionador (stocks)[/bold cyan]\n"
         f"Picks totales: [bold]{rep.total_picks}[/bold] | "
-        f"Backtesteados: [bold]{rep.backtested_picks}[/bold]"
-        + (f" | Filtro: {asset_type}" if asset_type else ""),
+        f"Backtesteados: [bold]{rep.backtested_picks}[/bold]",
         border_style="cyan",
     ))
 
@@ -531,7 +527,7 @@ def cmd_performance(
             f"[bold]Valor de la seleccion (retornos shadow, {sel['horizon_days']}d)[/bold]\n"
             f"  Todos los analizados:     {_fmt(sel['mean_all'], sel['n_all'])}\n"
             f"  Top-3 por composite:      {_fmt(sel['mean_top_composite'], sel['n_top_composite'])}\n"
-            f"  Picks finales (Opus+critico): {_fmt(sel['mean_picks'], sel['n_picks'])}\n\n"
+            f"  Picks finales (Sintesis+critico): {_fmt(sel['mean_picks'], sel['n_picks'])}\n\n"
             "[dim]Si picks <= top-composite de forma persistente, la sintesis "
             "no anade valor de seleccion.[/dim]",
             border_style="cyan",
@@ -565,13 +561,12 @@ def cmd_reweight(
     init_db()
 
     if dry_run:
-        for at in ("stock", "crypto"):
-            sug = compute_suggested_weights(horizon, at)
-            if sug:
-                console.print(f"[cyan]{at}[/cyan]: {sug['weights']} "
-                              f"(n={sug['sample_size']})")
-            else:
-                console.print(f"[yellow]{at}: datos insuficientes[/yellow]")
+        sug = compute_suggested_weights(horizon, "stock")
+        if sug:
+            console.print(f"[cyan]stock[/cyan]: {sug['weights']} "
+                          f"(n={sug['sample_size']})")
+        else:
+            console.print("[yellow]stock: datos insuficientes[/yellow]")
         return
 
     applied = auto_reweight(horizon=horizon)
@@ -596,7 +591,7 @@ def cmd_reweight(
 # ============================================================
 @app.command("weights")
 def cmd_weights() -> None:
-    """Muestra los pesos activos actualmente para cada tipo de activo."""
+    """Muestra los pesos activos actualmente para stocks."""
     from storage.db import get_active_weights, init_db
     init_db()
     tbl = Table(title="Pesos del composite score")
@@ -605,24 +600,22 @@ def cmd_weights() -> None:
     tbl.add_column("Fundamental", justify="right")
     tbl.add_column("Sentiment", justify="right")
     tbl.add_column("Fuente")
-    for at in ("stock", "crypto"):
-        w = get_active_weights(at)
-        tbl.add_row(
-            at,
-            f"{w.get('technical', 0):.1%}",
-            f"{w.get('fundamental', 0):.1%}",
-            f"{w.get('sentiment', 0):.1%}",
-            w.get("_source", "?"),
-        )
+    w = get_active_weights("stock")
+    tbl.add_row(
+        "stock",
+        f"{w.get('technical', 0):.1%}",
+        f"{w.get('fundamental', 0):.1%}",
+        f"{w.get('sentiment', 0):.1%}",
+        w.get("_source", "?"),
+    )
     console.print(tbl)
 
 
 # ============================================================
 @app.command("screen")
 def cmd_screen() -> None:
-    """Muestra qu\u00e9 candidatos pasar\u00edan los filtros del screener HOY (sin LLM)."""
+    """Muestra que candidatos de acciones pasarian los filtros del screener HOY (sin LLM)."""
     import yaml
-    from screeners.crypto_screener import screen_crypto
     from screeners.stock_screener import screen_stocks
 
     console.print(Panel.fit(
@@ -682,42 +675,6 @@ def cmd_screen() -> None:
     else:
         console.print("[yellow]Ningun stock paso los filtros hoy.[/yellow]")
 
-    # Crypto
-    console.print("\n[cyan]Crypto screening...[/cyan]\n")
-    crypto_cands = screen_crypto(cfg.get("crypto_screener", {}))
-    if crypto_cands:
-        tbl = Table(title=f"Crypto candidates ({len(crypto_cands)})")
-        tbl.add_column("#", justify="right")
-        tbl.add_column("Symbol", style="bold")
-        tbl.add_column("Name")
-        tbl.add_column("Rank", justify="right")
-        tbl.add_column("Price", justify="right")
-        tbl.add_column("24h", justify="right")
-        tbl.add_column("7d", justify="right")
-        tbl.add_column("30d", justify="right")
-        tbl.add_column("ATH dist", justify="right")
-        tbl.add_column("Score", justify="right", header_style="bold green")
-        for i, c in enumerate(crypto_cands, 1):
-            def color_pct(v):
-                if v is None: return "-"
-                col = "green" if v > 0 else "red"
-                return f"[{col}]{v:+.1f}%[/{col}]"
-            tbl.add_row(
-                str(i),
-                c.symbol,
-                c.name[:25],
-                str(c.market_cap_rank),
-                f"${c.price:,.4f}" if c.price < 1 else f"${c.price:,.2f}",
-                color_pct(c.change_24h),
-                color_pct(c.change_7d),
-                color_pct(c.change_30d),
-                f"{c.ath_distance_pct:+.1f}%" if c.ath_distance_pct is not None else "-",
-                f"{c.momentum_score:.0f}",
-            )
-        console.print(tbl)
-    else:
-        console.print("[yellow]Ninguna crypto paso los filtros hoy.[/yellow]")
-
     console.print(
         "\n[dim]Estos son los candidatos que el pipeline analizara con LLMs.[/dim]"
         "\n[dim]Para ejecutar el analisis completo: python main.py run[/dim]"
@@ -735,10 +692,10 @@ def cmd_check() -> None:
 
     checks: list[tuple[str, str]] = []
 
-    # GOOGLE_API_KEY ya no se usa: tecnico+sentiment corren en gpt-4o-mini (OpenAI).
+    # Stack 100% OpenAI: solo OPENAI_API_KEY es obligatoria para LLMs.
     # SEC_EDGAR_USER_AGENT y POLYGON son opcionales (amplian universo / evitan
     # el rate-limit de yfinance) pero se muestran para diagnostico.
-    for var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY",
+    for var in ("OPENAI_API_KEY",
                 "NEWS_API_KEY", "SEC_EDGAR_USER_AGENT", "POLYGON_API_KEY",
                 "E2B_API_KEY"):
         val = os.getenv(var, "")

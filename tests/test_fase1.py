@@ -84,29 +84,8 @@ def test_path_and_hit_flags() -> bool:
         return False
 
 
-def test_series_nearest() -> bool:
-    print("[3] Serie crypto: valor mas cercano con tolerancia...", end=" ")
-    try:
-        import pandas as pd
-        from backtesting.backtester import _series_nearest
-
-        s = pd.Series(
-            [1.0, 1.1, 1.2],
-            index=pd.to_datetime(["2026-07-01", "2026-07-02", "2026-07-03"]),
-        )
-        assert _series_nearest(s, datetime(2026, 7, 2)) == 1.1
-        assert _series_nearest(s, datetime(2026, 7, 5)) == 1.2      # ±3d
-        assert _series_nearest(s, datetime(2026, 7, 20)) is None    # fuera de tolerancia
-        assert _series_nearest(None, datetime(2026, 7, 2)) is None
-        print("OK")
-        return True
-    except Exception as exc:
-        print(f"FAIL: {exc}")
-        return False
-
-
 def test_scorecard_aggregation() -> bool:
-    print("[4] Agregacion del scorecard del critico...", end=" ")
+    print("[3] Agregacion del scorecard del critico...", end=" ")
     try:
         from analysis.performance import _aggregate_verdicts
 
@@ -136,7 +115,6 @@ def main() -> int:
     results = [
         test_executable_entry(),
         test_path_and_hit_flags(),
-        test_series_nearest(),
         test_scorecard_aggregation(),
     ]
     print("-" * 60)

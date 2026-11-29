@@ -119,9 +119,9 @@ def _usd_entries(facts: dict, concepts: tuple) -> list:
 
 def _annual_flow(facts: dict, concepts: tuple) -> list:
     """
-    Valores anuales (10-K, fp=FY) de un concepto de FLUJO (revenue, net income),
-    deduplicados por anyo fiscal y ordenados del mas reciente al mas antiguo.
-    Devuelve lista de floats.
+    Valores anuales (10-K, fp=FY, duracion >= 300d si start existe) de un
+    concepto de FLUJO (revenue, net income), deduplicados por anyo fiscal y
+    ordenados del mas reciente al mas antiguo. Devuelve lista de floats.
     """
     entries = _usd_entries(facts, concepts)
     by_fy: dict = {}
@@ -130,6 +130,16 @@ def _annual_flow(facts: dict, concepts: tuple) -> list:
             continue
         if not str(e.get("form", "")).startswith("10-K") or e.get("fp") != "FY":
             continue
+        if e.get("start"):
+            try:
+                days = (
+                    datetime.fromisoformat(e["end"]).date()
+                    - datetime.fromisoformat(e["start"]).date()
+                ).days
+                if days < 300:
+                    continue
+            except Exception:
+                pass
         fy = e.get("fy")
         if fy is None:
             continue
@@ -195,12 +205,10 @@ def fetch_sec_fundamentals(ticker: str) -> Optional[dict]:
 _QNUM = {"Q1": 1, "Q2": 2, "Q3": 3, "Q4": 4}
 
 
-def _quarterly_flow(facts: dict, concepts: tuple) -> dict:
+def _quarterly_flow_with_dates(facts: dict, concepts: tuple) -> tuple[dict, Optional[str]]:
     """
-    Valores TRIMESTRALES (duracion ~90 dias) de un concepto de flujo, mapeados
-    por (anyo_fiscal, periodo_fiscal). Descarta explicitamente las duraciones
-    YTD (6/9 meses) y anuales que los 10-Q/10-K tambien reportan, quedandose
-    solo con el trimestre individual. Devuelve {(fy, fp): val}.
+    Como `_quarterly_flow`, pero devuelve tambien la fecha ISO `end` del
+    trimestre mas reciente para poder verificar frescura del PEAD.
     """
     entries = _usd_entries(facts, concepts)
     by_q: dict = {}
@@ -219,17 +227,46 @@ def _quarterly_flow(facts: dict, concepts: tuple) -> dict:
         cur = by_q.get(key)
         if cur is None or end > cur[1]:
             by_q[key] = (float(val), end)
-    return {k: v[0] for k, v in by_q.items()}
+    latest_end = max((v[1] for v in by_q.values()), default=None)
+    return {k: v[0] for k, v in by_q.items()}, latest_end
 
 
-def _compute_sue(by_q: dict) -> Optional[float]:
+def _quarterly_flow(facts: dict, concepts: tuple) -> dict:
     """
-    SUE (Foster-Olsen-Shevlin, paseo aleatorio estacional): para cada trimestre
-    se toma la diferencia interanual val[t] - val[t-4Q]; la sorpresa del
-    trimestre mas reciente se estandariza por la desviacion tipica del historico
-    de esas diferencias. NO requiere estimaciones de analistas.
-    `by_q`: {(fy, fp): val}. Devuelve None si no hay historico suficiente.
+    Valores TRIMESTRALES (duracion ~90 dias) de un concepto de flujo, mapeados
+    por (anyo_fiscal, periodo_fiscal). Descarta YTD y anuales.
     """
+    by_q, _ = _quarterly_flow_with_dates(facts, concepts)
+    return by_q
+
+
+def _compute_sue(
+    by_q: dict,
+    *,
+    latest_end: Optional[str] = None,
+    max_age_days: int = 120,
+    now: Optional[datetime] = None,
+) -> Optional[float]:
+    """
+    SUE (Foster-Olsen-Shevlin, paseo aleatorio estacional):
+      - Para cada trimestre toma la diferencia interanual val[t] - val[t-4Q].
+      - Si `latest_end` se aporta, exige frescura (<= max_age_days): el drift
+        PEAD expira si el ultimo 10-Q es antiguo.
+      - Estandariza contra la desviacion tipica del historico PREVIO
+        (`series[-9:-1]`, sin contaminar `std` con el shock actual). Si el
+        historico previo tiene varianza 0 (diffs constantes previas a un shock),
+        cae a `pstdev(series[-8:])` (sigue devolviendo None si toda la serie es
+        plana). Clampeado a [-10, +10].
+    """
+    if latest_end is not None and max_age_days > 0:
+        try:
+            ref = (now or datetime.now(timezone.utc)).date()
+            end_d = datetime.fromisoformat(str(latest_end)[:10]).date()
+            if (ref - end_d).days > max_age_days:
+                return None
+        except Exception:
+            pass
+
     diffs: dict = {}
     for (fy, fp), val in by_q.items():
         prev = by_q.get((fy - 1, fp))
@@ -239,17 +276,20 @@ def _compute_sue(by_q: dict) -> Optional[float]:
         return None
     keys = sorted(diffs.keys(), key=lambda k: (k[0], _QNUM.get(k[1], 0)))
     series = [diffs[k] for k in keys]
-    std = statistics.pstdev(series)
+    prior = series[-9:-1]
+    std = statistics.pstdev(prior) if len(prior) >= 3 else 0.0
+    if std == 0:
+        std = statistics.pstdev(series[-8:])
     if std == 0:
         return None
-    return round(diffs[keys[-1]] / std, 2)
+    sue = diffs[keys[-1]] / std
+    return round(max(-10.0, min(10.0, sue)), 2)
 
 
-def fetch_sec_quarterly_sue(ticker: str) -> Optional[float]:
+def fetch_sec_quarterly_sue(ticker: str, *, max_age_days: int = 120) -> Optional[float]:
     """
     SUE (sorpresa de beneficios estandarizada) desde EDGAR companyfacts usando
-    net income trimestral. Carril de descubrimiento PEAD. Degrada a None si no
-    hay identidad SEC, no se resuelve el CIK, falla la red o falta historico.
+    net income trimestral con filtro de frescura PEAD.
     """
     if not sec_available():
         return None
@@ -264,7 +304,8 @@ def fetch_sec_quarterly_sue(ticker: str) -> Optional[float]:
     except Exception as exc:
         logger.debug("companyfacts SUE %s failed: %s", ticker, exc)
         return None
-    return _compute_sue(_quarterly_flow(facts, _NET_INCOME_CONCEPTS))
+    by_q, latest_end = _quarterly_flow_with_dates(facts, _NET_INCOME_CONCEPTS)
+    return _compute_sue(by_q, latest_end=latest_end, max_age_days=max_age_days)
 
 
 # ----------------------------------------------------------------------

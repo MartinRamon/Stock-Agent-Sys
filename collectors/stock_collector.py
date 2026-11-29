@@ -39,6 +39,41 @@ def _safe_number(value: Any) -> Optional[float]:
         return None
 
 
+def compute_cash_runway(
+    total_cash: Optional[float],
+    free_cashflow: Optional[float],
+    operating_cashflow: Optional[float] = None,
+) -> tuple[Optional[float], Optional[str]]:
+    """
+    Estima el runway de caja en meses para small-caps (sin llamadas extra).
+    Usa free_cashflow si existe y, si no, operating_cashflow.
+    Devuelve (cash_runway_months, runway_status):
+      - FCF/OCF >= 0 -> (None, "cash_flow_positive")
+      - FCF/OCF < 0 y caja conocida -> (meses, strong|adequate|tight|critical)
+      - Sin datos suficientes -> (None, None)
+    """
+    cf = free_cashflow if free_cashflow is not None else operating_cashflow
+    if cf is None:
+        return None, None
+    if cf >= 0:
+        return None, "cash_flow_positive"
+    if total_cash is None or total_cash < 0:
+        return None, None
+    monthly_burn = abs(cf) / 12.0
+    if monthly_burn <= 0:
+        return None, "cash_flow_positive"
+    months = round(total_cash / monthly_burn, 1)
+    if months >= 24:
+        status = "strong"
+    elif months >= 12:
+        status = "adequate"
+    elif months >= 6:
+        status = "tight"
+    else:
+        status = "critical"
+    return months, status
+
+
 def _debt_to_equity_ratio(value: Any) -> Optional[float]:
     """
     yfinance devuelve `debtToEquity` como PORCENTAJE (p.ej. 150.0 => 1.5x).
@@ -80,6 +115,23 @@ def _fetch_single(ticker: str, period: str) -> Optional[dict]:
     held_pct_insiders       = _safe_number(info.get("heldPercentInsiders"))
     held_pct_institutions   = _safe_number(info.get("heldPercentInstitutions"))
 
+    # ---- Caja, deuda, FCF y runway (clave para evaluar riesgo de dilucion) ----
+    total_cash         = _safe_number(info.get("totalCash"))
+    total_debt         = _safe_number(info.get("totalDebt"))
+    operating_cashflow = _safe_number(info.get("operatingCashflow"))
+    free_cashflow      = _safe_number(info.get("freeCashflow"))
+    gross_margin       = _safe_number(info.get("grossMargins"))
+    ev_to_revenue      = _safe_number(info.get("enterpriseToRevenue"))
+    market_cap         = _safe_number(info.get("marketCap"))
+    runway_months, runway_status = compute_cash_runway(
+        total_cash, free_cashflow, operating_cashflow,
+    )
+    net_cash_pct_mcap = (
+        round((total_cash - (total_debt or 0.0)) / market_cap, 4)
+        if total_cash is not None and market_cap and market_cap > 0
+        else None
+    )
+
     # Si no viene shortPercentOfFloat, calcularlo a mano
     if short_pct_outstanding is None and shares_short and shares_outstanding:
         short_pct_outstanding = shares_short / shares_outstanding
@@ -91,29 +143,40 @@ def _fetch_single(ticker: str, period: str) -> Optional[dict]:
             "forward_pe":      _safe_number(info.get("forwardPE")),
             "peg_ratio":       _safe_number(info.get("trailingPegRatio") or info.get("pegRatio")),
             "price_to_book":   _safe_number(info.get("priceToBook")),
+            "ev_to_revenue":   ev_to_revenue,
             "debt_to_equity":  _debt_to_equity_ratio(info.get("debtToEquity")),
             "current_ratio":   _safe_number(info.get("currentRatio")),
             "revenue_growth":  _safe_number(info.get("revenueGrowth")),
             "earnings_growth": _safe_number(info.get("earningsGrowth")),
+            "gross_margin":    gross_margin,
             "profit_margin":   _safe_number(info.get("profitMargins")),
             "roe":             _safe_number(info.get("returnOnEquity")),
             "roa":             _safe_number(info.get("returnOnAssets")),
             "dividend_yield":  _safe_number(info.get("dividendYield")),
-            "market_cap":      _safe_number(info.get("marketCap")),
+            "market_cap":      market_cap,
             "beta":            _safe_number(info.get("beta")),
             "52w_high":        _safe_number(info.get("fiftyTwoWeekHigh")),
             "52w_low":         _safe_number(info.get("fiftyTwoWeekLow")),
             "analyst_target":  _safe_number(info.get("targetMeanPrice")),
             "recommendation":  info.get("recommendationKey"),
 
+            # ---- Caja y runway determinista (evita alucinacion en FundamentalAgent) ----
+            "total_cash":         total_cash,
+            "total_debt":         total_debt,
+            "operating_cashflow": operating_cashflow,
+            "free_cashflow":      free_cashflow,
+            "cash_runway_months": runway_months,
+            "runway_status":      runway_status,
+            "net_cash_pct_mcap":  net_cash_pct_mcap,
+
             # ---- Short interest (clave para detectar squeeze setups) ----
-            "short_pct_float":  short_pct_outstanding,
-            "short_ratio":      short_ratio,        # dias para cubrir al volumen medio
-            "shares_short":     shares_short,
-            "shares_outstanding": shares_outstanding,  # usado para recalcular short_pct_float con FINRA
+            "short_pct_float":    short_pct_outstanding,
+            "short_ratio":        short_ratio,
+            "shares_short":       shares_short,
+            "shares_outstanding": shares_outstanding,
 
             # ---- Ownership ----
-            "insider_ownership_pct":      held_pct_insiders,
+            "insider_ownership_pct":       held_pct_insiders,
             "institutional_ownership_pct": held_pct_institutions,
         },
         "meta": {

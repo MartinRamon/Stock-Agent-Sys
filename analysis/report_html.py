@@ -37,7 +37,6 @@ h2 { font-size: 19px; margin: 34px 0 12px; border-bottom:1px solid #263043; padd
 .name { color:#93a0b5; font-size:13px; }
 .badge { padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; }
 .b-stock { background:#1e293b; color:#93c5fd; }
-.b-crypto { background:#2a1e3b; color:#c4b5fd; }
 .b-strong_buy { background:#0f3d28; color:#4ade80; }
 .b-buy { background:#12352c; color:#5eead4; }
 .b-hold { background:#2b2b2b; color:#cbd5e1; }
@@ -292,6 +291,17 @@ def render_html(synthesis: dict, run_id: str) -> str:
     portfolio_note = synthesis.get("portfolio_note", "")
     note_html = f'<h2>Nota de cartera</h2><p>{_esc(portfolio_note)}</p>' if portfolio_note else ""
 
+    cost_info = synthesis.get("_cost_summary") or {}
+    cost_html = ""
+    if cost_info.get("llm_calls"):
+        cost_usd = cost_info.get("estimated_cost_usd", 0.0)
+        cost_html = (
+            f' · LLM: {int(cost_info["llm_calls"])} llamadas · '
+            f'{int(cost_info.get("input_tokens", 0)):,} in / '
+            f'{int(cost_info.get("output_tokens", 0)):,} out · '
+            f'<b>${float(cost_usd):.4f}</b>'
+        )
+
     return f"""<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -301,7 +311,7 @@ def render_html(synthesis: dict, run_id: str) -> str:
   <h1>Informe del scout small-cap</h1>
   <div class="sub">{now} · Régimen de mercado:
     <span class="regime {_esc(regime)}">{_esc(regime.replace('_',' '))}</span>
-    · {len(picks)} picks · run <code>{_esc(run_id)[:8]}</code></div>
+    · {len(picks)} picks · run <code>{_esc(run_id)[:8]}</code>{cost_html}</div>
 
   <div class="intro">
     <b>Cómo leer esto.</b> Cada tarjeta es una idea de inversión. El

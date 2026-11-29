@@ -10,24 +10,21 @@ Uso:
 """
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
-# Ensure project root is on sys.path when run as a script
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
 def test_imports() -> bool:
-    print("[1/5] Imports...", end=" ")
+    print("[1/4] Imports...", end=" ")
     try:
         import agents.base_agent  # noqa: F401
         import agents.supervisor_agent  # noqa: F401
         import analysis.indicators  # noqa: F401
         import backtesting.backtester  # noqa: F401
-        import collectors.crypto_collector  # noqa: F401
         import collectors.news_collector  # noqa: F401
         import collectors.stock_collector  # noqa: F401
         import sandbox.e2b_runner  # noqa: F401
@@ -41,7 +38,7 @@ def test_imports() -> bool:
 
 
 def test_db() -> bool:
-    print("[2/5] Storage init...", end=" ")
+    print("[2/4] Storage init...", end=" ")
     try:
         from storage.db import init_db
 
@@ -54,7 +51,7 @@ def test_db() -> bool:
 
 
 def test_stock_collector() -> bool:
-    print("[3/5] Stock collector (AAPL, 1mo)...", end=" ")
+    print("[3/4] Stock collector (AAPL, 1mo)...", end=" ")
     try:
         from collectors.stock_collector import fetch_stock_data
 
@@ -71,7 +68,7 @@ def test_stock_collector() -> bool:
 
 
 def test_indicators() -> bool:
-    print("[4/5] Indicators (NVDA, 3mo)...", end=" ")
+    print("[4/4] Indicators (NVDA, 3mo)...", end=" ")
     try:
         from analysis.indicators import calculate_indicators
         from collectors.stock_collector import fetch_stock_data
@@ -92,27 +89,9 @@ def test_indicators() -> bool:
         return False
 
 
-def test_crypto_collector() -> bool:
-    print("[5/5] Crypto collector (bitcoin)...", end=" ")
-    try:
-        from collectors.crypto_collector import fetch_crypto_data
-
-        data = fetch_crypto_data(["bitcoin"])
-        if not data:
-            print("SKIP (CoinGecko unreachable)")
-            return True
-        btc = data[0]
-        print(f"OK (BTC ${btc.get('current_price', 0):,.0f}, "
-              f"24h: {btc.get('price_change_percentage_24h', 0):+.2f}%)")
-        return True
-    except Exception as exc:
-        print(f"FAIL: {exc}")
-        return False
-
-
 def main() -> int:
     print("=" * 60)
-    print(" Stock Agent System - Smoke Test")
+    print(" Stock Agent System - Smoke Test (stocks only)")
     print("=" * 60)
 
     results = [
@@ -120,7 +99,6 @@ def main() -> int:
         test_db(),
         test_stock_collector(),
         test_indicators(),
-        test_crypto_collector(),
     ]
     print("-" * 60)
     ok = sum(results)

@@ -1,108 +1,98 @@
 model_list:
   # ============================================================
-  # fast-agent  ── analisis tecnico + sentimiento + clasificacion
-  # Modelo: gpt-4o-mini (OpenAI). Barato y de sobra capaz para la tarea
-  # (interpretar indicadores YA calculados -> JSON, clasificar catalizadores).
-  # Sustituye a Gemini: ya no se usa la clave de Google. gpt-4o-mini SI acepta
-  # temperature, asi que la fijamos baja para respuestas deterministas.
+  # Stack 100% OpenAI (Escenario Balanceado, nov 2026)
+  #   - fast-agent      -> gpt-6-luna (reasoning_effort: none, $0.10/$0.50)
+  #   - mid-agent       -> gpt-6.2-sol (reasoning_effort: low, $2.00/$10.00)
+  #   - synthesis-agent -> gpt-6.2-sol (reasoning_effort: medium, $2.00/$10.00)
+  #   - critic-agent    -> gpt-6.1-terra (reasoning_effort: low, $1.00/$5.00)
+  #
+  # NOTAS DE PARAMETROS GPT-6:
+  #   - gpt-6.2-sol rechaza temperature y rechaza reasoning_effort="none".
+  #   - gpt-6-luna y gpt-6.1-terra tienen default reasoning_effort="medium":
+  #     si no fijamos "none" en fast-agent ni "low" en critic-agent, queman
+  #     tokens de razonamiento innecesarios y rechazan temperature.
   # ============================================================
   - model_name: fast-agent
     litellm_params:
-      model: openai/gpt-4o-mini
+      model: openai/gpt-6-luna
       api_key: os.environ/OPENAI_API_KEY
+      reasoning_effort: "none"
       temperature: 0.2
+      max_tokens: 1024
     model_info:
       mode: chat
       supports_function_calling: true
 
-  # ============================================================
-  # mid-agent  ── supervisor + analisis fundamental
-  # Modelo: Claude Sonnet 4.6 (1M context, mejor precio/rendimiento)
-  # ============================================================
   - model_name: mid-agent
     litellm_params:
-      model: anthropic/claude-sonnet-4-6
-      api_key: os.environ/ANTHROPIC_API_KEY
-      temperature: 0.2
+      model: openai/gpt-6.2-sol
+      api_key: os.environ/OPENAI_API_KEY
+      reasoning_effort: "low"
       max_tokens: 4096
     model_info:
       mode: chat
       supports_function_calling: true
 
-  # ============================================================
-  # synthesis-agent  ── decision critica final
-  # Modelo: Claude Opus 4.8 (mismo precio que 4.7, mejor razonamiento;
-  # lidera el indice de inteligencia general jul-2026). Thinking ADAPTATIVO:
-  # el modelo decide cuanto razonar antes del JSON final. max_tokens amplio
-  # porque el thinking consume presupuesto de salida.
-  # NOTA: Opus 4.7+ rechaza temperature/top_p/top_k (drop_params los omite).
-  # ============================================================
   - model_name: synthesis-agent
     litellm_params:
-      model: anthropic/claude-opus-4-8
-      api_key: os.environ/ANTHROPIC_API_KEY
-      max_tokens: 16384
-      thinking: {"type": "adaptive"}
+      model: openai/gpt-6.2-sol
+      api_key: os.environ/OPENAI_API_KEY
+      reasoning_effort: "medium"
+      max_tokens: 8192
+    model_info:
+      mode: chat
+      supports_function_calling: true
+
+  - model_name: critic-agent
+    litellm_params:
+      model: openai/gpt-6.1-terra
+      api_key: os.environ/OPENAI_API_KEY
+      reasoning_effort: "low"
+      max_tokens: 4096
     model_info:
       mode: chat
       supports_function_calling: true
 
   # ============================================================
-  # critic-agent  ── pre-mortem adversarial del top provisional
-  # Modelo de OTRA familia que la sintesis (descorrelacion de errores).
-  # Si el id gpt-5.5 no existe en tu cuenta, el router cae al fallback
-  # (gpt-4o); si tambien falla, el pipeline sigue SIN critica (el nodo
-  # critique degrada con elegancia).
+  # Fallbacks economicos 100% OpenAI (evitan saltar a modelos caros)
   # ============================================================
-  - model_name: critic-agent
+  - model_name: fast-agent-fallback
     litellm_params:
-      model: openai/gpt-5.5
+      model: openai/gpt-5.4-nano
       api_key: os.environ/OPENAI_API_KEY
-      # SIN temperature: gpt-5.5 solo acepta el default (1). Con 0.2/0.1 daba
-      # 400 y el critico caia SIEMPRE al fallback gpt-4o.
+      reasoning_effort: "none"
+      temperature: 0.2
+      max_tokens: 1024
+    model_info:
+      mode: chat
+      supports_function_calling: true
+
+  - model_name: mid-agent-fallback
+    litellm_params:
+      model: openai/gpt-6.1-terra
+      api_key: os.environ/OPENAI_API_KEY
+      reasoning_effort: "low"
       max_tokens: 4096
+    model_info:
+      mode: chat
+      supports_function_calling: true
+
+  - model_name: synthesis-agent-fallback
+    litellm_params:
+      model: openai/gpt-6.1-sol
+      api_key: os.environ/OPENAI_API_KEY
+      reasoning_effort: "medium"
+      max_tokens: 8192
     model_info:
       mode: chat
       supports_function_calling: true
 
   - model_name: critic-agent-fallback
     litellm_params:
-      model: openai/gpt-4o
+      model: openai/gpt-5.4-mini
       api_key: os.environ/OPENAI_API_KEY
-      temperature: 0.2
+      reasoning_effort: "low"
       max_tokens: 4096
-    model_info:
-      mode: chat
-      supports_function_calling: true
-
-  # ============================================================
-  # Fallbacks de respaldo si el proveedor primario falla.
-  # Sin esto, una caida de Gemini (fast) o Sonnet (mid) hacia que el nodo
-  # devolviera {"_error": ...} y (antes del fix F6) se colaba como pick 5/10.
-  # ============================================================
-  - model_name: synthesis-agent-fallback
-    litellm_params:
-      model: openai/gpt-4o
-      api_key: os.environ/OPENAI_API_KEY
-      temperature: 0.2
-
-  # Fallback para fast-agent (gpt-4o-mini): gpt-4o, un escalon mas capaz por si
-  # el mini falla. Ambos OpenAI, ya no dependemos de Google.
-  - model_name: fast-agent-fallback
-    litellm_params:
-      model: openai/gpt-4o
-      api_key: os.environ/OPENAI_API_KEY
-      temperature: 0.2
-    model_info:
-      mode: chat
-      supports_function_calling: true
-
-  # Fallback para mid-agent (Claude Sonnet 4.6): gpt-4o cubre el rol analitico.
-  - model_name: mid-agent-fallback
-    litellm_params:
-      model: openai/gpt-4o
-      api_key: os.environ/OPENAI_API_KEY
-      temperature: 0.2
     model_info:
       mode: chat
       supports_function_calling: true
@@ -116,16 +106,11 @@ router_settings:
     - critic-agent: ["critic-agent-fallback"]
 
 litellm_settings:
-  drop_params: true              # ignora params no soportados (p.ej. temperature en Opus 4.7)
+  drop_params: true
   request_timeout: 180
-  num_retries: 3
+  num_retries: 2
   retry_after: 5
   set_verbose: false
-  # Cache de respuestas DESACTIVADO a proposito: el pipeline corre 1 vez/dia, asi
-  # que casi nunca hay prompts identicos dentro del TTL que se beneficien. En
-  # cambio, al re-ejecutar manualmente tras un fallo (mismo prompt < TTL) devolvia
-  # analisis CACHEADOS en vez de datos frescos -> picks obsoletos. Si algun dia se
-  # reactiva, usar un TTL corto (<=120s) solo para deduplicar reintentos.
   cache: false
 
 general_settings:
