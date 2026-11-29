@@ -90,6 +90,7 @@ class AgentRun(Base):
     reasoning_tokens    = Column(Integer, default=0)
     estimated_cost_usd  = Column(Float, nullable=True)
     cost_breakdown_json = Column(Text, nullable=True)
+    macro_regime        = Column(String(30), nullable=True)
 
 
 class AssetAnalysis(Base):
@@ -329,6 +330,7 @@ def _migrate_sqlite() -> None:
             ("reasoning_tokens", "INTEGER DEFAULT 0"),
             ("estimated_cost_usd", "FLOAT"),
             ("cost_breakdown_json", "TEXT"),
+            ("macro_regime", "VARCHAR(30)"),
         ]
         for col_name, col_type in additions:
             if col_name not in run_cols:

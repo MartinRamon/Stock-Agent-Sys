@@ -23,6 +23,7 @@ from collectors.finra_collector import fetch_short_interest
 from collectors.sec_collector import (
     fetch_sec_fundamentals,
     fetch_sec_insider,
+    fetch_sec_recent_filings,
     sec_available,
 )
 from collectors.stock_collector import fetch_insider_transactions
@@ -94,6 +95,13 @@ def enrich_fundamentals(
                     got_sec = True
             except Exception as exc:
                 logger.debug("SEC fundamentals enrich %s: %s", ticker, exc)
+            # R4: filings 8-K recientes y riesgo de dilucion S-3 / 424B5
+            try:
+                filings = fetch_sec_recent_filings(ticker)
+                if filings:
+                    fund["sec_filings"] = filings
+            except Exception as exc:
+                logger.debug("SEC filings enrich %s: %s", ticker, exc)
         return ticker, got_finra, got_sec
 
     with ThreadPoolExecutor(max_workers=max_workers) as pool:

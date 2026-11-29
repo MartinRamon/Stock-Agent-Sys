@@ -29,6 +29,23 @@ logger = logging.getLogger(__name__)
 
 _TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 _COMPANYFACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json"
+_SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik}.json"
+
+_8K_ITEM_LABELS = {
+    "1.01": "material_agreement",
+    "1.02": "termination_material_agreement",
+    "2.01": "acquisition_or_disposition",
+    "2.02": "earnings_results",
+    "2.05": "restructuring_exit",
+    "3.01": "delisting_notice",
+    "3.02": "unregistered_equity_sale",
+    "4.02": "financial_restatement",
+    "5.02": "executive_change",
+    "7.01": "reg_fd_disclosure",
+    "8.01": "other_material_event",
+}
+_SHELF_FORMS = {"S-3", "S-3ASR", "F-3", "424B5", "424B4", "424B3"}
+_ACTIVE_OFFERING_FORMS = {"424B5", "424B4"}
 
 # Conceptos us-gaap (con variantes; se prueban en orden hasta encontrar datos).
 _REVENUE_CONCEPTS = (
@@ -365,4 +382,107 @@ def fetch_sec_insider(ticker: str, lookback_days: int = 90) -> Optional[dict]:
         return out
     except Exception as exc:
         logger.debug("Form 4 insider %s failed: %s", ticker, exc)
+        return None
+
+
+# ----------------------------------------------------------------------
+# R4: Filings recientes SEC 8-K + S-3/424B5 (eventos materiales y dilucion)
+# ----------------------------------------------------------------------
+def parse_recent_sec_filings(
+    recent: dict,
+    *,
+    days_8k: int = 14,
+    days_shelf: int = 45,
+    days_active_offering: int = 21,
+    now: Optional[datetime] = None,
+) -> dict:
+    """
+    Parsea el bloque `filings.recent` de SEC submissions (funcion pura testeable).
+    Detecta:
+      - `recent_8k_events`: 8-K/8-K/A en ultimos `days_8k` con sus item codes.
+      - `shelf_dilution_risk`: True si hubo S-3/424B5 en ultimos `days_shelf` dias.
+      - `active_offering_424b5`: True si hubo suplemento de oferta 424B5/424B4 en
+        ultimos `days_active_offering` dias (senal fuerte de dilucion activa).
+      - `critical_8k_flags`: delisting (3.01), restatement (4.02) o emision
+        no registrada (3.02) en ultimos `days_8k` dias.
+    """
+    ref = (now or datetime.now(timezone.utc)).date()
+    forms = recent.get("form") or []
+    dates = recent.get("filingDate") or []
+    items_list = recent.get("items") or []
+
+    recent_8k: list[dict] = []
+    recent_offerings: list[dict] = []
+    critical_flags: list[str] = []
+    active_offering = False
+
+    n = min(len(forms), len(dates))
+    for i in range(n):
+        form = str(forms[i] or "").strip().upper()
+        fdate_str = str(dates[i] or "")[:10]
+        try:
+            age_days = (ref - datetime.fromisoformat(fdate_str).date()).days
+        except Exception:
+            continue
+        if age_days < 0:
+            continue
+
+        if form in ("8-K", "8-K/A") and age_days <= days_8k:
+            raw_items = items_list[i] if i < len(items_list) else []
+            if isinstance(raw_items, str):
+                raw_items = [x.strip() for x in raw_items.split(",") if x.strip()]
+            labels = [
+                _8K_ITEM_LABELS.get(str(code).strip(), str(code).strip())
+                for code in (raw_items or [])
+            ]
+            recent_8k.append({
+                "date": fdate_str,
+                "form": form,
+                "items": labels[:6],
+            })
+            for code in (raw_items or []):
+                c = str(code).strip()
+                if c in ("3.01", "3.02", "4.02"):
+                    critical_flags.append(f"8-K Item {c} ({_8K_ITEM_LABELS[c]}) @ {fdate_str}")
+
+        elif form in _SHELF_FORMS and age_days <= days_shelf:
+            recent_offerings.append({"date": fdate_str, "form": form, "age_days": age_days})
+            if form in _ACTIVE_OFFERING_FORMS and age_days <= days_active_offering:
+                active_offering = True
+
+    return {
+        "recent_8k_events": recent_8k[:5],
+        "recent_offerings": recent_offerings[:5],
+        "shelf_dilution_risk": bool(recent_offerings),
+        "active_offering_424b5": active_offering,
+        "critical_8k_flags": critical_flags[:5],
+    }
+
+
+def fetch_sec_recent_filings(
+    ticker: str,
+    *,
+    days_8k: int = 14,
+    days_shelf: int = 45,
+) -> Optional[dict]:
+    """Descarga `/submissions/CIK{cik}.json` y detecta 8-K y diluciones S-3/424B5."""
+    if not sec_available():
+        return None
+    cik = _get_cik(ticker)
+    if not cik:
+        return None
+    try:
+        r = requests.get(_SUBMISSIONS_URL.format(cik=cik), headers=_headers(), timeout=15)
+        if r.status_code != 200:
+            return None
+        recent = ((r.json() or {}).get("filings") or {}).get("recent") or {}
+        if not recent:
+            return None
+        parsed = parse_recent_sec_filings(recent, days_8k=days_8k, days_shelf=days_shelf)
+        # Solo devolvemos si hay algun evento relevante (ahorra tokens)
+        if parsed["recent_8k_events"] or parsed["recent_offerings"] or parsed["critical_8k_flags"]:
+            return parsed
+        return None
+    except Exception as exc:
+        logger.debug("SEC submissions %s failed: %s", ticker, exc)
         return None

@@ -39,6 +39,120 @@ def _safe_number(value: Any) -> Optional[float]:
         return None
 
 
+_NON_OPERATING_INDUSTRY_KEYWORDS = (
+    "closed-end",
+    "asset management",
+    "shell companies",
+    "blank check",
+    "reit",
+    "real estate investment",
+    "business development",
+    "exchange traded",
+    "investment trust",
+)
+
+_NON_OPERATING_NAME_KEYWORDS = (
+    "dividend income fund",
+    "income fund",
+    "closed-end",
+    "acquisition corp",
+    "capital corporation",
+    "investment corporation",
+    "capital corp",
+    "investment corp",
+)
+
+
+def is_operating_equity(info: dict, ticker: str = "") -> tuple[bool, Optional[str]]:
+    """
+    R1: distingue acciones operativas reales de vehiculos financieros no
+    operativos (ETFs, CEFs como EVT, BDCs como FSK/MFIC, SPACs, REITs).
+    Evita gastar llamadas LLM y recibir titulares ajenos en fondos cerrados.
+    """
+    import re
+
+    if not isinstance(info, dict) or not info:
+        return True, None
+
+    qtype = str(info.get("quoteType") or "").strip().upper()
+    if qtype and qtype != "EQUITY":
+        return False, f"quoteType={qtype}"
+
+    industry = str(info.get("industry") or "").strip().lower()
+    for kw in _NON_OPERATING_INDUSTRY_KEYWORDS:
+        if kw in industry:
+            return False, f"industry={info.get('industry')}"
+
+    raw_name = str(info.get("longName") or info.get("shortName") or ticker).strip()
+    name = raw_name.lower()
+    sector = str(info.get("sector") or "").strip().lower()
+    # Palabra completa 'etf' (evita falsos positivos por substring como 'Netflix').
+    if re.search(r"\betf\b", name):
+        return False, f"non_operating_name={raw_name}"
+    for kw in _NON_OPERATING_NAME_KEYWORDS:
+        if kw in name and (sector in ("", "financial services", "unknown") or "fund" in kw or "acquisition" in kw):
+            return False, f"non_operating_name={raw_name}"
+
+    return True, None
+
+
+def _extract_eps_revisions(stock: yf.Ticker) -> Optional[dict]:
+    """
+    R7: revisiones de estimaciones EPS a 30 dias via yfinance (gratis).
+    Factor cuantitativo de alto IC en small-caps complementario a SUE.
+    """
+    try:
+        rev = stock.eps_revisions
+        if rev is None or not isinstance(rev, pd.DataFrame) or rev.empty:
+            return None
+        up_col = next((c for c in rev.columns if "uplast30" in str(c).lower()), None)
+        down_col = next((c for c in rev.columns if "downlast30" in str(c).lower()), None)
+        if not up_col or not down_col:
+            return None
+        # Sumar revisiones de 0q / +1q / 0y (las primeras filas disponibles)
+        up = int(pd.to_numeric(rev[up_col], errors="coerce").fillna(0).sum())
+        down = int(pd.to_numeric(rev[down_col], errors="coerce").fillna(0).sum())
+        if up == 0 and down == 0:
+            return None
+        net = up - down
+        signal = "upgrading" if net > 0 else "downgrading" if net < 0 else "neutral"
+        return {"up_30d": up, "down_30d": down, "net_30d": net, "signal": signal}
+    except Exception:
+        return None
+
+
+def _extract_interest_coverage(stock: yf.Ticker, info: dict) -> Optional[float]:
+    """
+    R3: cobertura de intereses (EBIT / |Interest Expense|) para medir
+    vulnerabilidad al muro de refinanciacion small-cap. Best-effort sin fallar.
+    """
+    try:
+        inc = stock.income_stmt
+        if inc is None or not isinstance(inc, pd.DataFrame) or inc.empty:
+            return None
+        idx_lower = {str(i).lower(): i for i in inc.index}
+        ebit_row = next(
+            (idx_lower[k] for k in ("ebit", "operating income") if k in idx_lower),
+            None,
+        )
+        int_row = next(
+            (idx_lower[k] for k in ("interest expense", "interest expense non operating") if k in idx_lower),
+            None,
+        )
+        if ebit_row is None or int_row is None:
+            return None
+        # Emparejar EBIT e Interest Expense del MISMO periodo fiscal (evita
+        # mezclar EBIT de este anyo con intereses de hace 2 anyos si falta un dato).
+        for col in inc.columns:
+            ebit = _safe_number(inc.loc[ebit_row, col])
+            interest = _safe_number(inc.loc[int_row, col])
+            if ebit is not None and interest is not None and abs(interest) > 0:
+                return round(ebit / abs(interest), 2)
+        return None
+    except Exception:
+        return None
+
+
 def compute_cash_runway(
     total_cash: Optional[float],
     free_cashflow: Optional[float],
@@ -115,9 +229,10 @@ def _fetch_single(ticker: str, period: str) -> Optional[dict]:
     held_pct_insiders       = _safe_number(info.get("heldPercentInsiders"))
     held_pct_institutions   = _safe_number(info.get("heldPercentInstitutions"))
 
-    # ---- Caja, deuda, FCF y runway (clave para evaluar riesgo de dilucion) ----
+    # ---- Caja, deuda, FCF, runway y muro de refinanciacion (R3) ----
     total_cash         = _safe_number(info.get("totalCash"))
     total_debt         = _safe_number(info.get("totalDebt"))
+    ebitda             = _safe_number(info.get("ebitda"))
     operating_cashflow = _safe_number(info.get("operatingCashflow"))
     free_cashflow      = _safe_number(info.get("freeCashflow"))
     gross_margin       = _safe_number(info.get("grossMargins"))
@@ -131,6 +246,21 @@ def _fetch_single(ticker: str, period: str) -> Optional[dict]:
         if total_cash is not None and market_cap and market_cap > 0
         else None
     )
+    net_debt_to_ebitda = (
+        round(((total_debt or 0.0) - (total_cash or 0.0)) / ebitda, 2)
+        if total_debt is not None and ebitda and ebitda > 0
+        else None
+    )
+    fcf_yield = (
+        round(free_cashflow / market_cap, 4)
+        if free_cashflow is not None and market_cap and market_cap > 0
+        else None
+    )
+
+    is_op_eq, non_eq_reason = is_operating_equity(info, ticker)
+    # Revisiones de analistas (R7) y cobertura de intereses (R3) solo en equities operativas
+    eps_revisions = _extract_eps_revisions(stock) if is_op_eq else None
+    interest_coverage = _extract_interest_coverage(stock, info) if (is_op_eq and total_debt) else None
 
     # Si no viene shortPercentOfFloat, calcularlo a mano
     if short_pct_outstanding is None and shares_short and shares_outstanding:
@@ -160,14 +290,21 @@ def _fetch_single(ticker: str, period: str) -> Optional[dict]:
             "analyst_target":  _safe_number(info.get("targetMeanPrice")),
             "recommendation":  info.get("recommendationKey"),
 
-            # ---- Caja y runway determinista (evita alucinacion en FundamentalAgent) ----
+            # ---- Caja, runway y muro de refinanciacion (R3) ----
             "total_cash":         total_cash,
             "total_debt":         total_debt,
+            "ebitda":             ebitda,
             "operating_cashflow": operating_cashflow,
             "free_cashflow":      free_cashflow,
+            "fcf_yield":          fcf_yield,
+            "net_debt_to_ebitda": net_debt_to_ebitda,
+            "interest_coverage":  interest_coverage,
             "cash_runway_months": runway_months,
             "runway_status":      runway_status,
             "net_cash_pct_mcap":  net_cash_pct_mcap,
+
+            # ---- Revisiones de estimaciones EPS 30d (R7) ----
+            "eps_revisions_30d":  eps_revisions,
 
             # ---- Short interest (clave para detectar squeeze setups) ----
             "short_pct_float":    short_pct_outstanding,
@@ -180,12 +317,15 @@ def _fetch_single(ticker: str, period: str) -> Optional[dict]:
             "institutional_ownership_pct": held_pct_institutions,
         },
         "meta": {
-            "name":     info.get("longName") or info.get("shortName") or ticker,
-            "sector":   info.get("sector") or "Unknown",
-            "industry": info.get("industry") or "Unknown",
-            "country":  info.get("country") or "Unknown",
-            "currency": info.get("currency") or "USD",
-            "exchange": info.get("exchange") or "Unknown",
+            "name":                info.get("longName") or info.get("shortName") or ticker,
+            "sector":              info.get("sector") or "Unknown",
+            "industry":            info.get("industry") or "Unknown",
+            "country":             info.get("country") or "Unknown",
+            "currency":            info.get("currency") or "USD",
+            "exchange":            info.get("exchange") or "Unknown",
+            "quote_type":          info.get("quoteType") or "Unknown",
+            "is_operating_equity": is_op_eq,
+            "non_equity_reason":   non_eq_reason,
         },
     }
 
