@@ -78,6 +78,13 @@ def has_confirmed_hard_negative(
         evidence = str(ev.get("evidence") or "").strip()
         if ev.get("confirmed") and evidence and ev_type in veto_types:
             return f"{ev_type}: {evidence[:120]}"
+    # R4: filings criticos SEC 8-K (Item 3.01 delisting / Item 4.02 restatement)
+    sec_filings = analysis.get("sec_filings") or {}
+    if isinstance(sec_filings, dict):
+        for flag in (sec_filings.get("critical_8k_flags") or []):
+            f_str = str(flag)
+            if "3.01" in f_str or "4.02" in f_str:
+                return f"sec_critical_8k: {f_str[:120]}"
     return None
 
 
@@ -283,15 +290,17 @@ def apply_risk_management(
     atr_map: Optional[dict] = None,
     catalysts_map: Optional[dict] = None,
     market_regime: Optional[dict] = None,
+    sec_filings_map: Optional[dict] = None,
 ) -> tuple[list[dict], list[str]]:
     """
     Valida/ajusta in place los `picks` (top_picks de synthesis) y devuelve
     (picks_validos, adjustments).
       - Stop anclado a ATR (-k*ATR%), clampeado a default_stop_pct.
       - Target acotado a techo de volatilidad realista por horizonte (k*ATR%).
-      - Size por riesgo fijo + reduccion por trim del critico y por riesgo
-        binario de earnings inminentes (0..5d).
-      - Cap de exposicion bruta reducido automaticamente en regimen risk_off.
+      - Size por riesgo fijo + reduccion por trim del critico, riesgo binario
+        de earnings inminentes (0..5d) y ofertas activas SEC 424B5 (R4).
+      - Cap de exposicion bruta adaptado al regimen cuantitativo (risk_off_stress
+        25%, vol_inflection / selective_high_rates 35%).
     """
     if not picks:
         return [], []
@@ -299,6 +308,7 @@ def apply_risk_management(
     c = _read_cfg(risk_cfg)
     atr_map = atr_map or {}
     catalysts_map = catalysts_map or {}
+    sec_filings_map = sec_filings_map or {}
     adjustments: list[str] = []
     kept: list[dict] = []
 
@@ -414,6 +424,15 @@ def apply_risk_management(
             )
             size = trimmed
 
+        # R4: oferta activa SEC 424B5/424B4 en ultimos 21d (riesgo de dilucion ATM/shelf).
+        sec_info = sec_filings_map.get(t) or {}
+        if sec_info.get("active_offering_424b5"):
+            trimmed = round(size * 0.5, 2)
+            adjustments.append(
+                f"{t}: position size {size}% -> {trimmed}% (SEC 424B5 reciente: riesgo de dilucion x0.5)"
+            )
+            size = trimmed
+
         p["suggested_target_pct"] = round(target, 1)
         p["suggested_stoploss_pct"] = round(stop, 1)
         p["suggested_position_size_pct"] = round(size, 2)
@@ -479,11 +498,15 @@ def apply_risk_management(
                 f"(cap {c['max_sector']}% del bruto)"
             )
 
-    # --- Fase 3: cap de exposicion bruta (reducido en regimen cuantitativo risk_off) ---
+    # --- Fase 3: cap de exposicion bruta adaptado al regimen cuantitativo ---
     eff_max_gross = c["max_gross"]
-    is_risk_off = (market_regime or {}).get("quantitative_regime") == "risk_off"
+    detailed_reg = (market_regime or {}).get("detailed_regime")
+    is_risk_off = (market_regime or {}).get("quantitative_regime") == "risk_off" or detailed_reg == "risk_off_stress"
+    is_cautious = detailed_reg in ("vol_inflection", "selective_high_rates")
     if is_risk_off and c["risk_off_max_gross"] < eff_max_gross:
         eff_max_gross = c["risk_off_max_gross"]
+    elif is_cautious and 35.0 < eff_max_gross:
+        eff_max_gross = 35.0
     gross = sum(p["suggested_position_size_pct"] for p in kept)
     if gross > eff_max_gross and gross > 0:
         factor = eff_max_gross / gross
@@ -491,7 +514,7 @@ def apply_risk_management(
             p["suggested_position_size_pct"] = round(
                 p["suggested_position_size_pct"] * factor, 2
             )
-        reason = "regimen risk_off" if is_risk_off else "exposicion bruta"
+        reason = f"regimen {detailed_reg or 'risk_off'}" if (is_risk_off or is_cautious) else "exposicion bruta"
         adjustments.append(
             f"exposicion bruta {round(gross, 1)}% > {eff_max_gross}% "
             f"({reason}) -> escalado x{round(factor, 2)}"

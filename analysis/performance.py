@@ -27,6 +27,7 @@ from typing import Optional
 from sqlalchemy import and_
 
 from storage.db import (
+    AgentRun,
     AssetAnalysis,
     BacktestResult,
     CriticVerdict,
@@ -700,3 +701,151 @@ def build_report(asset_type: Optional[str] = "stock") -> PerformanceReport:
         worst_picks=worst,
         suggested_weights=suggested,
     )
+
+
+# ============================================================
+# R8 + R9: Protocolo anti-ilusion de alpha y memoria episodica
+# ============================================================
+def _brier_from_pairs(pairs: list[tuple[float, bool]]) -> Optional[float]:
+    """Brier score puro: mean((p - y)^2). Menor es mejor (0=perfecto, 0.25=azar 50/50)."""
+    if len(pairs) < 5:
+        return None
+    err = sum((float(p) - (1.0 if y else 0.0)) ** 2 for p, y in pairs)
+    return round(err / len(pairs), 4)
+
+
+def compute_brier_score(horizon: int = DEFAULT_HORIZON) -> Optional[dict]:
+    """R9: mide si `confidence` del sistema es una probabilidad calibrada real."""
+    with get_session() as session:
+        rows = (
+            session.query(TopPick.confidence, BacktestResult.return_pct)
+            .join(BacktestResult, BacktestResult.pick_id == TopPick.id)
+            .filter(TopPick.asset_type == "stock")
+            .filter(BacktestResult.horizon_days == horizon)
+            .all()
+        )
+    pairs = [
+        (max(0.0, min(1.0, float(conf))), float(ret) > 0)
+        for conf, ret in rows
+        if conf is not None and ret is not None
+    ]
+    brier = _brier_from_pairs(pairs)
+    if brier is None:
+        return None
+    mean_conf = round(sum(p for p, _ in pairs) / len(pairs), 3)
+    emp_win = round(sum(1 for _, y in pairs if y) / len(pairs), 3)
+    return {
+        "n": len(pairs),
+        "brier_score": brier,
+        "mean_confidence": mean_conf,
+        "empirical_win_rate": emp_win,
+        "overconfidence_gap": round(mean_conf - emp_win, 3),
+    }
+
+
+def compute_regime_breakdown(horizon: int = DEFAULT_HORIZON) -> list[dict]:
+    """R9: desglosa win-rate, retorno medio y alpha por regimen macro del run."""
+    with get_session() as session:
+        rows = (
+            session.query(
+                AgentRun.macro_regime,
+                BacktestResult.return_pct,
+                BacktestResult.alpha_pct,
+            )
+            .join(TopPick, TopPick.run_id == AgentRun.run_id)
+            .join(BacktestResult, BacktestResult.pick_id == TopPick.id)
+            .filter(TopPick.asset_type == "stock")
+            .filter(BacktestResult.horizon_days == horizon)
+            .all()
+        )
+    grouped: dict[str, list[tuple[float, Optional[float]]]] = {}
+    for reg, ret, alpha in rows:
+        if ret is None:
+            continue
+        key = str(reg or "unknown")
+        grouped.setdefault(key, []).append((float(ret), float(alpha) if alpha is not None else None))
+
+    out: list[dict] = []
+    for reg, items in sorted(grouped.items()):
+        rets = [r for r, _ in items]
+        alphas = [a for _, a in items if a is not None]
+        out.append({
+            "regime": reg,
+            "n": len(rets),
+            "win_rate": round(sum(1 for r in rets if r > 0) / len(rets) * 100, 1),
+            "mean_return": round(sum(rets) / len(rets), 2),
+            "mean_alpha": round(sum(alphas) / len(alphas), 2) if alphas else None,
+        })
+    return out
+
+
+def compute_llm_cost_summary() -> dict:
+    """R9: resumen acumulado de coste de inferencia LLM sobre todos los runs."""
+    with get_session() as session:
+        rows = (
+            session.query(
+                AgentRun.llm_calls,
+                AgentRun.input_tokens,
+                AgentRun.output_tokens,
+                AgentRun.estimated_cost_usd,
+            )
+            .filter(AgentRun.estimated_cost_usd.isnot(None))
+            .all()
+        )
+    if not rows:
+        return {"runs": 0, "total_cost_usd": 0.0, "avg_cost_usd": 0.0, "total_calls": 0}
+    total_cost = sum(float(r[3] or 0.0) for r in rows)
+    total_calls = sum(int(r[0] or 0) for r in rows)
+    return {
+        "runs": len(rows),
+        "total_cost_usd": round(total_cost, 4),
+        "avg_cost_usd": round(total_cost / len(rows), 4),
+        "total_calls": total_calls,
+    }
+
+
+def build_calibration_brief(
+    horizon: int = DEFAULT_HORIZON,
+    min_samples: int = 25,
+) -> Optional[str]:
+    """
+    R8: memoria episodica estadistica (estilo FinMem/Reflexion SIN sobreajuste
+    narrativo). Cuando hay >= min_samples picks evaluados a `horizon` dias,
+    construye un bloque compacto (3-5 lineas) con calibracion real, rendimiento
+    por regimen y hit-rate del critico para inyectar en Synthesis/Critic.
+    """
+    brier = compute_brier_score(horizon)
+    if not brier or brier["n"] < min_samples:
+        return None
+
+    lines = [
+        f"Memoria estadistica real ({brier['n']} picks evaluados a {horizon}d):",
+        (
+            f"- Calibracion: confianza media={brier['mean_confidence']:.0%} vs "
+            f"win-rate real={brier['empirical_win_rate']:.0%} "
+            f"(Brier={brier['brier_score']:.3f}, gap={brier['overconfidence_gap']:+.0%})."
+        ),
+    ]
+    if brier["overconfidence_gap"] > 0.12:
+        lines.append(
+            "- ALERTA OVERCONFIDENCE: tus confidences previas han sido sistematicamente "
+            "optimistas; reduce confidence ~10-15pp en ideas dudosas."
+        )
+
+    regimes = compute_regime_breakdown(horizon)
+    if regimes:
+        reg_str = ", ".join(
+            f"{r['regime']}: {r['win_rate']}% win / {r['mean_return']:+.1f}% (n={r['n']})"
+            for r in regimes if r["n"] >= 5
+        )
+        if reg_str:
+            lines.append(f"- Rendimiento por regimen: {reg_str}.")
+
+    scorecard = compute_critic_scorecard(horizon)
+    if scorecard:
+        sc_str = ", ".join(
+            f"{s['verdict']}={s['mean_return']:+.1f}% (n={s['n']})" for s in scorecard
+        )
+        lines.append(f"- Scorecard del critico: {sc_str}.")
+
+    return "\n".join(lines)

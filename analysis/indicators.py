@@ -439,20 +439,81 @@ def calculate_indicators(
         return None
 
 
+SECTOR_ETFS: dict[str, str] = {
+    "XBI": "Biotech",
+    "XLV": "Healthcare",
+    "XLF": "Financial Services",
+    "XLI": "Industrials",
+    "XLE": "Energy",
+    "XLK": "Technology",
+    "KRE": "Regional Banks",
+}
+
+
+def sector_to_etf(sector: Optional[str], industry: Optional[str] = None) -> Optional[str]:
+    """Mapea sector/industria de Yahoo Finance al ETF sectorial de referencia."""
+    ind = str(industry or "").lower()
+    sec = str(sector or "").lower()
+    if "biotech" in ind or "biotechnology" in ind:
+        return "XBI"
+    if "bank" in ind and "regional" in ind:
+        return "KRE"
+    if "health" in sec:
+        return "XLV"
+    if "tech" in sec or "communication" in sec:
+        return "XLK"
+    if "financ" in sec:
+        return "XLF"
+    if "industr" in sec:
+        return "XLI"
+    if "energy" in sec:
+        return "XLE"
+    return None
+
+
+def _close_series(df: Optional[pd.DataFrame]) -> Optional[pd.Series]:
+    if df is None or df.empty:
+        return None
+    cols = {str(c).title(): c for c in df.columns}
+    col = cols.get("Close")
+    if col is None:
+        return None
+    s = df[col].dropna()
+    return s if not s.empty else None
+
+
 def compute_market_regime(
     bench_df: Optional[pd.DataFrame],
     vix_df: Optional[pd.DataFrame] = None,
     benchmark_name: str = "IWM",
+    *,
+    vix3m_df: Optional[pd.DataFrame] = None,
+    tnx_df: Optional[pd.DataFrame] = None,
+    irx_df: Optional[pd.DataFrame] = None,
+    hyg_df: Optional[pd.DataFrame] = None,
+    ief_df: Optional[pd.DataFrame] = None,
+    sector_dfs: Optional[dict[str, pd.DataFrame]] = None,
 ) -> dict:
     """
-    Calcula el regimen cuantitativo de mercado (risk_on | mixed | risk_off) a
-    partir de las velas del benchmark small-cap (IWM) y opcionalmente ^VIX.
-    Evita que SynthesisAgent adivine el regimen solo con 10 titulares RSS.
+    R2: Regimen macro cuantitativo en 4 estados accionables usando datos reales:
+      - Tendencia small-cap (IWM vs EMA50/EMA200, ret 1m/3m, drawdown 52s, ATR%)
+      - Volatilidad y estructura temporal (^VIX, cambio 5d, ratio ^VIX/^VIX3M)
+      - Tipos largos y curva (^TNX 10Y, ^IRX 3M -> 10Y-3M)
+      - Apetito de credito High Yield (ratio HYG/IEF a 1m y 3m)
+      - Rotacion sectorial (7 ETFs: XBI, XLV, XLF, XLI, XLE, XLK, KRE)
+
+    Estados `detailed_regime` (mapeados a `quantitative_regime` risk_on|mixed|risk_off):
+      1. risk_off_stress      -> risk_off (estres agudo: defensa / cap bruto 25%)
+      2. vol_inflection       -> mixed    (VIX desplomandose sin backwardation: scouts selectivos)
+      3. selective_high_rates -> mixed    (tipos >=4.5% o credito tenso: Quality-Growth + lideres)
+      4. risk_on_easing       -> risk_on  (tendencia alcista + credito sano + VIX < 22)
     """
     if bench_df is None or len(bench_df) < 30:
         return {
             "benchmark": benchmark_name,
             "quantitative_regime": "mixed",
+            "detailed_regime": "selective_high_rates",
+            "factor_guidance": "Sin datos suficientes de benchmark; priorizar calidad y volumen confirmado.",
             "summary": f"Sin suficientes datos de {benchmark_name} para calcular regimen.",
         }
 
@@ -463,6 +524,8 @@ def compute_market_regime(
         return {
             "benchmark": benchmark_name,
             "quantitative_regime": "mixed",
+            "detailed_regime": "selective_high_rates",
+            "factor_guidance": "Sin suficientes cierres de benchmark; priorizar calidad.",
             "summary": f"Sin suficientes cierres de {benchmark_name}.",
         }
 
@@ -486,32 +549,135 @@ def compute_market_regime(
     except Exception:
         pass
 
+    # Volatilidad y term structure (^VIX / ^VIX3M)
     vix_level = None
     vix_chg_5d = None
-    if vix_df is not None and not vix_df.empty:
-        vdf = vix_df.copy()
-        vdf.columns = [c.title() if isinstance(c, str) else c for c in vdf.columns]
-        if "Close" in vdf.columns:
-            vc = vdf["Close"].dropna()
-            if len(vc) >= 1:
-                vix_level = _safe_round(float(vc.iloc[-1]), 2)
-            if len(vc) >= 6 and float(vc.iloc[-6]) > 0:
-                vix_chg_5d = _safe_round((float(vc.iloc[-1]) / float(vc.iloc[-6]) - 1) * 100, 1)
+    vc = _close_series(vix_df)
+    if vc is not None:
+        vix_level = _safe_round(float(vc.iloc[-1]), 2)
+        if len(vc) >= 6 and float(vc.iloc[-6]) > 0:
+            vix_chg_5d = _safe_round((float(vc.iloc[-1]) / float(vc.iloc[-6]) - 1) * 100, 1)
 
-    if (
-        (above_ema200 is False and (ret_1mo is not None and ret_1mo < -3.0))
-        or (vix_level is not None and vix_level >= 28.0)
+    vix3m_level = None
+    vix_term_ratio = None
+    v3c = _close_series(vix3m_df)
+    if v3c is not None and vix_level is not None and float(v3c.iloc[-1]) > 0:
+        vix3m_level = _safe_round(float(v3c.iloc[-1]), 2)
+        vix_term_ratio = _safe_round(vix_level / float(v3c.iloc[-1]), 3)
+    vix_backwardation = bool(vix_term_ratio is not None and vix_term_ratio > 1.02)
+    vix_crush = bool(vix_chg_5d is not None and vix_chg_5d <= -20.0)
+
+    # Tipos de interes (^TNX 10Y, ^IRX 3M -> curva). Guardia de escala por si un
+    # feed reporta ^TNX en decimas de punto (49.4 en vez de 4.94).
+    tnx_c = _close_series(tnx_df)
+    irx_c = _close_series(irx_df)
+    tnx_yield = _safe_round(float(tnx_c.iloc[-1]), 2) if tnx_c is not None else None
+    irx_yield = _safe_round(float(irx_c.iloc[-1]), 2) if irx_c is not None else None
+    if tnx_yield is not None and tnx_yield > 25.0:
+        tnx_yield = _safe_round(tnx_yield / 10.0, 2)
+    if irx_yield is not None and irx_yield > 25.0:
+        irx_yield = _safe_round(irx_yield / 10.0, 2)
+    yield_curve = (
+        _safe_round(tnx_yield - irx_yield, 2)
+        if tnx_yield is not None and irx_yield is not None
+        else None
+    )
+    high_rates = bool(tnx_yield is not None and tnx_yield >= 4.50)
+
+    # Credito High Yield (ratio HYG / IEF)
+    hyg_ief_1m = None
+    hyg_ief_3m = None
+    hyg_c = _close_series(hyg_df)
+    ief_c = _close_series(ief_df)
+    if hyg_c is not None and ief_c is not None:
+        ratio = (_naive_daily_index(hyg_c) / _naive_daily_index(ief_c)).dropna()
+        if len(ratio) >= 22 and float(ratio.iloc[-22]) > 0:
+            hyg_ief_1m = _safe_round((float(ratio.iloc[-1]) / float(ratio.iloc[-22]) - 1) * 100, 2)
+        if len(ratio) >= 63 and float(ratio.iloc[-63]) > 0:
+            hyg_ief_3m = _safe_round((float(ratio.iloc[-1]) / float(ratio.iloc[-63]) - 1) * 100, 2)
+    credit_stress = bool(
+        (hyg_ief_1m is not None and hyg_ief_1m <= -1.2)
+        or (hyg_ief_3m is not None and hyg_ief_3m <= -2.0)
+    )
+
+    # Rotacion sectorial (ETFs)
+    sector_rotation: dict[str, dict] = {}
+    leading_sectors: list[str] = []
+    lagging_sectors: list[str] = []
+    for etf, s_df in (sector_dfs or {}).items():
+        sc = _close_series(s_df)
+        if sc is None or len(sc) < 22:
+            continue
+        sp = float(sc.iloc[-1])
+        s_ema50 = float(sc.ewm(span=50, adjust=False).mean().iloc[-1])
+        sr1m = _safe_round((sp / float(sc.iloc[-22]) - 1) * 100, 2)
+        sr3m = _safe_round((sp / float(sc.iloc[-63]) - 1) * 100, 2) if len(sc) >= 63 else None
+        s_above50 = sp > s_ema50
+        if s_above50 and (sr1m or 0) > 0:
+            trend = "leading"
+            leading_sectors.append(f"{etf}({SECTOR_ETFS.get(etf, etf)} {sr1m:+.1f}% 1m)")
+        elif (not s_above50) and (sr1m or 0) <= -3.0:
+            trend = "lagging"
+            lagging_sectors.append(f"{etf}({SECTOR_ETFS.get(etf, etf)} {sr1m:+.1f}% 1m)")
+        else:
+            trend = "neutral"
+        sector_rotation[etf] = {
+            "sector": SECTOR_ETFS.get(etf, etf),
+            "return_1m_pct": sr1m,
+            "return_3m_pct": sr3m,
+            "above_ema50": s_above50,
+            "trend": trend,
+        }
+
+    # Clasificacion en 4 estados accionables + compatibilidad 3 estados
+    acute_stress = (
+        (vix_level is not None and vix_level >= 28.0)
+        or (vix_backwardation and credit_stress)
         or (dd_52w is not None and dd_52w <= -15.0 and not above_ema50)
-    ):
+        or (above_ema200 is False and (ret_1mo is not None and ret_1mo < -3.0) and not vix_crush)
+    )
+    if acute_stress:
+        detailed = "risk_off_stress"
         regime = "risk_off"
+        guidance = (
+            "REGIMEN RISK_OFF_STRESS: defensa prioritaria. Exige caja neta / FCF positivo "
+            "(runway >= 24m), baja deuda (NetDebt/EBITDA < 2.5, ICR > 4) y lideres con "
+            "acumulacion OBV en sectores fuertes; penaliza high-beta y empresas quemando caja."
+        )
+    elif (
+        (above_ema200 is False or not above_ema50)
+        and vix_crush
+        and not vix_backwardation
+        and (vix_level is None or vix_level < 28.0)
+    ):
+        detailed = "vol_inflection"
+        regime = "mixed"
+        guidance = (
+            "REGIMEN VOL_INFLECTION (VIX cayendo fuerte sin backwardation): posible punto de "
+            "inflexion. Permite 2-4 scouts muy selectivos en sectores lideres con volumen/OBV "
+            "confirmatorio y balance solido; evitar high-leverage hasta confirmar credito HY."
+        )
     elif (
         above_ema50
         and (above_ema200 is not False)
         and (vix_level is None or vix_level < 22.0)
+        and not credit_stress
+        and (tnx_yield is None or tnx_yield < 4.75)
     ):
+        detailed = "risk_on_easing"
         regime = "risk_on"
+        guidance = (
+            "REGIMEN RISK_ON_EASING: condiciones financieras favorables. Activa scouting "
+            "agresivo en breakouts tempranos, squeezes, hyper-growth y catalizadores."
+        )
     else:
+        detailed = "selective_high_rates"
         regime = "mixed"
+        guidance = (
+            "REGIMEN SELECTIVE_HIGH_RATES: tipos restrictivos y/o credito selectivo. "
+            "Prioriza Quality-Growth autofinanciado (FCF positivo o runway >= 24m, baja deuda, "
+            "revisiones EPS al alza) en sectores lideres; penaliza high-beta sobre-apalancado."
+        )
 
     parts = [
         f"{benchmark_name}=${price:.2f}",
@@ -523,10 +689,17 @@ def compute_market_regime(
         parts.append(f"1mo={ret_1mo:+.1f}%")
     if ret_3mo is not None:
         parts.append(f"3mo={ret_3mo:+.1f}%")
-    if dd_52w is not None:
-        parts.append(f"dd52w={dd_52w:+.1f}%")
     if vix_level is not None:
-        parts.append(f"VIX={vix_level:.1f}")
+        v_extra = f" (5d {vix_chg_5d:+.0f}%)" if vix_chg_5d is not None else ""
+        parts.append(f"VIX={vix_level:.1f}{v_extra}")
+    if vix_term_ratio is not None:
+        parts.append(f"VIX/3M={vix_term_ratio:.2f}")
+    if tnx_yield is not None:
+        parts.append(f"10Y={tnx_yield:.2f}%")
+    if yield_curve is not None:
+        parts.append(f"10Y-3M={yield_curve:+.2f}pp")
+    if hyg_ief_3m is not None:
+        parts.append(f"HYG/IEF 3m={hyg_ief_3m:+.1f}%")
 
     return {
         "benchmark": benchmark_name,
@@ -539,6 +712,21 @@ def compute_market_regime(
         "atr_pct": atr_pct,
         "vix_level": vix_level,
         "vix_change_5d_pct": vix_chg_5d,
+        "vix3m_level": vix3m_level,
+        "vix_term_ratio": vix_term_ratio,
+        "vix_backwardation": vix_backwardation,
+        "tnx_yield_pct": tnx_yield,
+        "irx_yield_pct": irx_yield,
+        "yield_curve_10y_3m_pp": yield_curve,
+        "high_rates": high_rates,
+        "hyg_ief_1m_pct": hyg_ief_1m,
+        "hyg_ief_3m_pct": hyg_ief_3m,
+        "credit_stress": credit_stress,
+        "leading_sectors": leading_sectors,
+        "lagging_sectors": lagging_sectors,
+        "sector_rotation": sector_rotation,
+        "detailed_regime": detailed,
         "quantitative_regime": regime,
-        "summary": f"Regimen cuantitativo={regime.upper()} ({', '.join(parts)})",
+        "factor_guidance": guidance,
+        "summary": f"Regimen={detailed.upper()} [{regime}] ({', '.join(parts)})",
     }

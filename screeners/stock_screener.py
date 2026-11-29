@@ -678,8 +678,11 @@ def screen_stocks(
     for ticker, reasons in reasons_map.items():
         data = eligible[ticker]
         score = min(_momentum_score(data, reasons) + _signal_lane_bonus(reasons), 100.0)
+        # R1: solo carriles fundamentales ortogonales (insider_cluster, squeeze, SUE)
+        # reciben reserva de cupo en el embudo; residual_momentum es precio puro y
+        # compite por pre_score normal para no desplazar mejores setups tecnicos.
         is_signal_lane = ticker in rescued or any(
-            r.startswith(("insider_cluster", "squeeze", "SUE", "residual_mom"))
+            r.startswith(("insider_cluster", "squeeze", "SUE"))
             for r in reasons
         )
         candidates.append(StockCandidate(
