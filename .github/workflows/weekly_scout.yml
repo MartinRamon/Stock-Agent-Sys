@@ -2,13 +2,15 @@ name: Weekly Stock Scout
 
 on:
   schedule:
-    # Martes y Jueves 07:00 UTC (08:00 CET / 09:00 CEST Europe/Madrid) -> analisis
-    # Corre tras cierres completos de lunes y miercoles, capturando catalizadores
-    # frescos (ventana 3d) y doblando la cobertura rotatoria de EDGAR.
-    - cron: "0 7 * * 2,4"
-    # Domingo 08:00 UTC (09:00 CET / 10:00 CEST Europe/Madrid) -> backtest + auto-reweight
-    # Con los mercados cerrados desde el viernes noche, todas las velas semanales estan firmes.
-    - cron: "0 8 * * 0"
+    # Minuto 17 (no :00): GitHub documenta que el inicio de cada hora es pico de carga
+    # y puede retrasar o descartar jobs programados. Timezone Europe/Madrid fija 08:17
+    # local todo el año (CET en invierno, CEST en verano) en vez de derivar 09:00 en verano.
+    # Martes y jueves 08:17 Europe/Madrid -> analisis (cierre US de lun/mie ya firme).
+    - cron: "17 8 * * 2,4"
+      timezone: "Europe/Madrid"
+    # Domingo 09:17 Europe/Madrid -> backtest + auto-reweight (velas semanales firmes).
+    - cron: "17 9 * * 0"
+      timezone: "Europe/Madrid"
   workflow_dispatch:
     inputs:
       mode:
@@ -67,7 +69,8 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             MODE="${{ inputs.mode }}"
-          elif [ "${{ github.event.schedule }}" = "0 8 * * 0" ]; then
+          elif [ "$(date -u +%u)" = "7" ]; then
+            # Domingo UTC: el cron de backtest (09:17 Europe/Madrid) sigue siendo domingo.
             MODE="backtest"
           else
             MODE="run"
