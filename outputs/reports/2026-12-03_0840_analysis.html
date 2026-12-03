@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informe scout — 03/12/2026 08:40</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; background:#0f1420; color:#e6e9ef; font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; line-height:1.5; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 34px 0 12px; border-bottom:1px solid #263043; padding-bottom:6px; }
+.sub { color:#93a0b5; font-size:13px; margin-bottom:20px; }
+.regime { display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; }
+.regime.risk_on { background:#123524; color:#4ade80; }
+.regime.risk_off { background:#3a1620; color:#f87171; }
+.regime.mixed { background:#33291a; color:#fbbf24; }
+.intro { background:#161d2c; border:1px solid #263043; border-radius:12px; padding:16px 18px; font-size:14px; }
+.intro b { color:#fff; }
+.intro a { color:#7dd3fc; }
+.ctx { background:#141a27; border-left:3px solid #3b82f6; padding:12px 16px; border-radius:0 8px 8px 0; margin:10px 0 4px; }
+.card { background:#161d2c; border:1px solid #263043; border-radius:14px; padding:18px 20px; margin:16px 0; }
+.card-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.rank { background:#1f2a3d; color:#7dd3fc; font-weight:700; width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:15px; }
+.tk { font-size:21px; font-weight:700; letter-spacing:.3px; }
+.name { color:#93a0b5; font-size:13px; }
+.badge { padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; }
+.b-stock { background:#1e293b; color:#93c5fd; }
+.b-strong_buy { background:#0f3d28; color:#4ade80; }
+.b-buy { background:#12352c; color:#5eead4; }
+.b-hold { background:#2b2b2b; color:#cbd5e1; }
+.b-keep { background:#0f3d28; color:#4ade80; }
+.b-trim { background:#3a2c12; color:#fbbf24; }
+.b-new { background:#12351f; color:#4ade80; }
+.b-follow { background:#3a2c12; color:#fbbf24; }
+.followup { background:#1c1710; border-left:3px solid #fbbf24; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:10px; }
+.followup b { color:#fbbf24; }
+table.watch { width:100%; border-collapse:collapse; font-size:13px; margin:8px 0; }
+table.watch th, table.watch td { text-align:left; padding:7px 9px; border-bottom:1px solid #263043; }
+table.watch th { color:#8b97ad; font-size:11px; text-transform:uppercase; letter-spacing:.4px; }
+.thesis { font-size:15px; color:#f1f5f9; margin:14px 0 6px; }
+.metrics { display:flex; gap:10px; flex-wrap:wrap; margin:14px 0; }
+.metric { flex:1; min-width:120px; background:#111827; border:1px solid #263043; border-radius:10px; padding:10px 12px; }
+.metric .k { font-size:11px; color:#8b97ad; text-transform:uppercase; letter-spacing:.4px; }
+.metric .v { font-size:19px; font-weight:700; margin-top:2px; }
+.trade { display:flex; gap:10px; flex-wrap:wrap; margin:12px 0; }
+.leg { flex:1; min-width:110px; text-align:center; border-radius:10px; padding:10px; font-weight:700; }
+.leg small { display:block; font-weight:500; font-size:11px; opacity:.8; margin-bottom:2px; }
+.leg.entry { background:#1e293b; color:#cbd5e1; }
+.leg.target { background:#0f3d28; color:#4ade80; }
+.leg.stop { background:#3a1620; color:#f87171; }
+.bars { margin:12px 0; }
+.barrow { display:flex; align-items:center; gap:10px; margin:5px 0; font-size:13px; }
+.barrow .lbl { width:110px; color:#93a0b5; }
+.track { flex:1; height:9px; background:#1f2a3d; border-radius:999px; overflow:hidden; }
+.fill { height:100%; border-radius:999px; }
+.barrow .num { width:44px; text-align:right; font-variant-numeric:tabular-nums; }
+.chips { margin:8px 0; }
+.chip { display:inline-block; background:#1a2436; color:#a5b4cf; border:1px solid #2b3852; border-radius:999px; padding:3px 10px; font-size:12px; margin:3px 4px 0 0; }
+.risk { background:#241318; border-left:3px solid #ef4444; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:10px; }
+.risk b { color:#fca5a5; }
+.critic { background:#1c1710; border-left:3px solid #f59e0b; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:8px; }
+.meta { color:#8b97ad; font-size:12px; margin-top:10px; }
+.adjlist, .avoidlist { font-size:13px; color:#c7d0e0; }
+.adjlist li, .avoidlist li { margin:3px 0; }
+.foot { margin-top:34px; padding-top:14px; border-top:1px solid #263043; color:#8b97ad; font-size:12px; }
+.foot a { color:#7dd3fc; }
+.sector { display:flex; align-items:center; gap:10px; margin:5px 0; font-size:13px; }
+.sector .lbl { width:150px; }
+</style></head>
+<body><div class="wrap">
+  <h1>Informe del scout small-cap</h1>
+  <div class="sub">03/12/2026 08:40 · Régimen de mercado:
+    <span class="regime mixed">mixed</span>
+    · 3 picks · run <code>dfb1110f</code> · LLM: 58 llamadas · 105,543 in / 16,820 out · <b>$0.1241</b></div>
+
+  <div class="intro">
+    <b>Cómo leer esto.</b> Cada tarjeta es una idea de inversión. El
+    <b>Composite</b> (0-10) resume la calidad combinando Técnico, Fundamental y
+    Sentimiento. La <b>Asimetría</b> es cuánto puedes ganar por cada unidad que
+    arriesgas (buscamos ≥2,5:1). El <b>Objetivo</b> es dónde vender con ganancia
+    y el <b>Stop</b> dónde salir para cortar pérdidas. El <b>Tamaño de posición</b>
+    ya está calculado para que cada idea arriesgue lo mismo de tu capital.
+    ¿Términos que no entiendes? → <a href="../../GLOSARIO.md">GLOSARIO.md</a>.
+  </div>
+
+  <div class="ctx"><b>Contexto de mercado.</b> La caída del VIX del 30,2% en cinco días, sin backwardation, apunta a una posible inflexión, pero IWM sigue por debajo de sus EMA50 y EMA200. Con el Treasury a 10 años en 5,08% y HYG/IEF aún en negativo a tres meses, conviene priorizar señales propias en biotecnología e industriales sin dar por confirmada una recuperación general.</div>
+
+  <h2>🆕 Nuevas ideas (3)</h2>
+    <div class="card">
+      <div class="card-head">
+        <span class="rank">#1</span>
+        <span class="tk">NUVB</span>
+        <span class="name">Nuvation Bio Inc.</span>
+        <span class="badge b-stock">stock</span>
+        <span class="badge b-hold">hold</span>
+        <span class="badge b-new">🆕 nueva</span>
+      </div>
+
+      <div class="thesis">El crecimiento comercial de IBTROZI y los datos de seguimiento de safusidenib dan al rebote un motor propio, con caja neta y un 17,7% del flotante en corto como posible amplificador.</div>
+      
+
+      <div class="metrics">
+        <div class="metric"><div class="k">Composite</div><div class="v" style="color:#4ade80">6.7/10</div></div>
+        <div class="metric"><div class="k">Confianza</div><div class="v">69%</div></div>
+        <div class="metric"><div class="k">Asimetría</div><div class="v">2.57 : 1</div></div>
+        <div class="metric"><div class="k">Tamaño posición</div><div class="v">1.0%</div></div>
+      </div>
+
+      <div class="trade">
+        <div class="leg entry"><small>Entrada</small>—</div>
+        <div class="leg target"><small>Objetivo</small>+43.0%</div>
+        <div class="leg stop"><small>Stop (salida)</small>-16.7%</div>
+      </div>
+
+      <div class="bars">
+        <div class="barrow"><span class="lbl">Técnico</span><span class="track"><span class="fill" style="width:60%;background:#fbbf24"></span></span><span class="num">6.0</span></div>
+        <div class="barrow"><span class="lbl">Fundamental</span><span class="track"><span class="fill" style="width:70%;background:#4ade80"></span></span><span class="num">7.0</span></div>
+        <div class="barrow"><span class="lbl">Sentimiento</span><span class="track"><span class="fill" style="width:70%;background:#4ade80"></span></span><span class="num">7.0</span></div>
+      </div>
+
+      <div><b>¿Por qué ahora?</b> El rebote diario del 12,56% y la acumulación en OBV justifican vigilarla ahora, pero con el RSI de siete días en 80 no conviene perseguirla: la entrada requiere una consolidación que conserve la acumulación y una reanudación con volumen.</div>
+      <div class="chips"><b>Catalizadores:</b> <span class="chip">Ventas estadounidenses de IBTROZI al alza un 18% trimestral</span><span class="chip">Datos de seguimiento a largo plazo de safusidenib en el ensayo de fase 2 J201</span></div>
+      <div class="risk"><b>Riesgo principal:</b> Que el crecimiento de IBTROZI se desacelere antes de que bajen las pérdidas, dejando al rebote sin respaldo comercial y reavivando el riesgo de refinanciación.</div>
+      <div class="critic"><b>Crítico (2ª opinión): Reducido (trim)</b> — La cobertura de intereses negativa y las revisiones bajistas justifican reducir riesgo; los datos incompletos impiden un veto.</div>
+      <div class="meta">Setup: momentum_continuation · Horizonte: months</div>
+    </div>
+    
+    <div class="card">
+      <div class="card-head">
+        <span class="rank">#2</span>
+        <span class="tk">HOS</span>
+        <span class="name">Hornbeck Offshore Services, Inc</span>
+        <span class="badge b-stock">stock</span>
+        <span class="badge b-hold">hold</span>
+        <span class="badge b-new">🆕 nueva</span>
+      </div>
+
+      <div class="thesis">La compresión técnica con volumen anómalo, ingresos al alza un 47,3% y compras de directivos abre la posibilidad de recuperar buena parte de la caída trimestral.</div>
+      
+
+      <div class="metrics">
+        <div class="metric"><div class="k">Composite</div><div class="v" style="color:#4ade80">6.6/10</div></div>
+        <div class="metric"><div class="k">Confianza</div><div class="v">61%</div></div>
+        <div class="metric"><div class="k">Asimetría</div><div class="v">2.65 : 1</div></div>
+        <div class="metric"><div class="k">Tamaño posición</div><div class="v">1.0%</div></div>
+      </div>
+
+      <div class="trade">
+        <div class="leg entry"><small>Entrada</small>—</div>
+        <div class="leg target"><small>Objetivo</small>+49.0%</div>
+        <div class="leg stop"><small>Stop (salida)</small>-18.5%</div>
+      </div>
+
+      <div class="bars">
+        <div class="barrow"><span class="lbl">Técnico</span><span class="track"><span class="fill" style="width:50%;background:#fbbf24"></span></span><span class="num">5.0</span></div>
+        <div class="barrow"><span class="lbl">Fundamental</span><span class="track"><span class="fill" style="width:90%;background:#22c55e"></span></span><span class="num">9.0</span></div>
+        <div class="barrow"><span class="lbl">Sentimiento</span><span class="track"><span class="fill" style="width:50%;background:#fbbf24"></span></span><span class="num">5.0</span></div>
+      </div>
+
+      <div><b>¿Por qué ahora?</b> El volumen ya destaca y el precio recuperó la EMA20, pero sigue bajo la EMA50 y la EMA200; la entrada se activa solo si rompe la compresión al alza y el OBV empieza a confirmar.</div>
+      <div class="chips"><b>Catalizadores:</b> <span class="chip">Posible ruptura de la compresión técnica con un z-score de volumen de 2,2</span><span class="chip">Cinco compras de directivos por 3,25 millones de USD, sin ventas reportadas</span></div>
+      <div class="risk"><b>Riesgo principal:</b> Que el volumen refleje un rebote pasajero sin acumulación y que un deterioro del crédito de alto rendimiento vuelva a presionar a la acción por su deuda neta.</div>
+      <div class="critic"><b>Crítico (2ª opinión): Reducido (trim)</b> — La falta de confirmación del OBV y la tendencia bajo EMA50/EMA200 hacen especulativa la entrada.</div>
+      <div class="meta">Setup: squeeze_release · Horizonte: weeks</div>
+    </div>
+    
+    <div class="card">
+      <div class="card-head">
+        <span class="rank">#3</span>
+        <span class="tk">SMWB</span>
+        <span class="name">Similarweb Ltd.</span>
+        <span class="badge b-stock">stock</span>
+        <span class="badge b-hold">hold</span>
+        <span class="badge b-new">🆕 nueva</span>
+      </div>
+
+      <div class="thesis">La compresión técnica con acumulación y revisiones de BPA al alza ofrece una vía de revalorización propia pese al rezago de tecnología.</div>
+      
+
+      <div class="metrics">
+        <div class="metric"><div class="k">Composite</div><div class="v" style="color:#fbbf24">6.1/10</div></div>
+        <div class="metric"><div class="k">Confianza</div><div class="v">57%</div></div>
+        <div class="metric"><div class="k">Asimetría</div><div class="v">2.71 : 1</div></div>
+        <div class="metric"><div class="k">Tamaño posición</div><div class="v">1.0%</div></div>
+      </div>
+
+      <div class="trade">
+        <div class="leg entry"><small>Entrada</small>—</div>
+        <div class="leg target"><small>Objetivo</small>+45.0%</div>
+        <div class="leg stop"><small>Stop (salida)</small>-16.6%</div>
+      </div>
+
+      <div class="bars">
+        <div class="barrow"><span class="lbl">Técnico</span><span class="track"><span class="fill" style="width:70%;background:#4ade80"></span></span><span class="num">7.0</span></div>
+        <div class="barrow"><span class="lbl">Fundamental</span><span class="track"><span class="fill" style="width:60%;background:#fbbf24"></span></span><span class="num">6.0</span></div>
+        <div class="barrow"><span class="lbl">Sentimiento</span><span class="track"><span class="fill" style="width:50%;background:#fbbf24"></span></span><span class="num">5.0</span></div>
+      </div>
+
+      <div><b>¿Por qué ahora?</b> El volumen de 1,85 veces el promedio y la divergencia alcista del OBV ponen el setup en foco ahora, pero la cercanía al máximo anual y el ADX bajo exigen una ruptura sostenida, no una compra en el primer salto.</div>
+      <div class="chips"><b>Catalizadores:</b> <span class="chip">Compresión técnica activa con expansión de volumen y acumulación en OBV</span><span class="chip">25 revisiones netas al alza de BPA en 30 días</span></div>
+      <div class="risk"><b>Riesgo principal:</b> Que la ruptura falle cerca del máximo anual y que el EBITDA negativo y la liquidez corriente ajustada impidan una expansión del múltiplo.</div>
+      <div class="critic"><b>Crítico (2ª opinión): Reducido (trim)</b> — El sector rezagado sin catalizador duro identificado y el ratio corriente de 0,78 justifican reducir riesgo.</div>
+      <div class="meta">Setup: squeeze_release · Horizonte: months</div>
+    </div>
+    
+
+  
+  <h2>Ajustes automáticos de riesgo</h2><p class="sub">Lo que la capa determinista (sin LLM) corrigió sobre la propuesta: stops por volatilidad, tamaños por riesgo fijo, vetos y trims.</p><ul class="adjlist"><li>NUVB: TRIM del critico (La cobertura de intereses negativa y las revisiones bajistas justifican reducir riesgo; los datos incompletos impiden un veto.)</li><li>HOS: TRIM del critico (La falta de confirmación del OBV y la tendencia bajo EMA50/EMA200 hacen especulativa la entrada.)</li><li>SMWB: TRIM del critico (El sector rezagado sin catalizador duro identificado y el ratio corriente de 0,78 justifican reducir riesgo.)</li><li>NUVB: stop -16.7% (3x ATR 5.6%)</li><li>NUVB: position size 2.0% (riesgo fijo 0.4% / stop 16.7%)</li><li>NUVB: position size 2.0% -&gt; 1.0% (trim del critico x0.5)</li><li>HOS: stop -18.5% (3x ATR 6.2%)</li><li>HOS: position size 2.0% (riesgo fijo 0.4% / stop 18.5%)</li><li>HOS: position size 2.0% -&gt; 1.0% (trim del critico x0.5)</li><li>SMWB: stop -16.6% (3x ATR 5.5%)</li><li>SMWB: position size 2.0% (riesgo fijo 0.4% / stop 16.6%)</li><li>SMWB: position size 2.0% -&gt; 1.0% (trim del critico x0.5)</li></ul>
+  <h2>Exposición por sector</h2><div class="sector"><span class="lbl">Healthcare</span><span class="track"><span class="fill" style="width:33%;background:#3b82f6"></span></span><span class="num">33.3%</span></div><div class="sector"><span class="lbl">Industrials</span><span class="track"><span class="fill" style="width:33%;background:#3b82f6"></span></span><span class="num">33.3%</span></div><div class="sector"><span class="lbl">Technology</span><span class="track"><span class="fill" style="width:33%;background:#3b82f6"></span></span><span class="num">33.3%</span></div>
+  <h2>Activos a evitar</h2><p><b>RXRX, SANA, PRG, AEVA, TFIN</b></p><p class="sub">RXRX combina caja neta e interés corto elevado, pero el volumen no confirma y el ensayo de fase 3 está previsto para 2027. SANA tiene el mayor impulso de volumen, pero ya subió un 44% en cinco días, carece de un hito verificable y su autonomía de caja requiere validación. PRG está extendida sin expansión de volumen y con revisiones de BPA a la baja. AEVA combina beta de 3,22 con un rebote de bajo volumen, y en TFIN el volumen elevado acompaña distribución, no acumulación.</p>
+  <h2>Nota de cartera</h2><p>Solo tres candidatos justifican vigilancia; completar diez diluiría la calidad y ninguno justifica entrada inmediata. Las tesis de biotecnología, industriales y software tienen motores distintos, pero comparten sensibilidad a una recaída de las small caps; escalonar entradas solo tras confirmación y mantener cada sector por debajo del 40% de la cartera.</p>
+
+  <div class="foot">
+    Generado automáticamente por el scout multi-agente. <b>No es asesoramiento
+    financiero.</b> Small-cap = alto riesgo: espera drawdowns &gt;25% y picks
+    que pueden caer 50%+ en días. Glosario de términos: <a href="../../GLOSARIO.md">GLOSARIO.md</a>.
+  </div>
+</div></body></html>

@@ -1,0 +1,292 @@
+{
+  "run_id": "dfb1110f-60e7-4c69-b734-3a81a03eff19",
+  "synthesis": {
+    "market_context": "La caída del VIX del 30,2% en cinco días, sin backwardation, apunta a una posible inflexión, pero IWM sigue por debajo de sus EMA50 y EMA200. Con el Treasury a 10 años en 5,08% y HYG/IEF aún en negativo a tres meses, conviene priorizar señales propias en biotecnología e industriales sin dar por confirmada una recuperación general.",
+    "macro_regime": "mixed",
+    "top_picks": [
+      {
+        "rank": 1,
+        "ticker": "NUVB",
+        "recommendation": "hold",
+        "confidence": 0.69,
+        "thesis": "El crecimiento comercial de IBTROZI y los datos de seguimiento de safusidenib dan al rebote un motor propio, con caja neta y un 17,7% del flotante en corto como posible amplificador.",
+        "entry_rationale": "El rebote diario del 12,56% y la acumulación en OBV justifican vigilarla ahora, pero con el RSI de siete días en 80 no conviene perseguirla: la entrada requiere una consolidación que conserve la acumulación y una reanudación con volumen.",
+        "key_catalysts": [
+          "Ventas estadounidenses de IBTROZI al alza un 18% trimestral",
+          "Datos de seguimiento a largo plazo de safusidenib en el ensayo de fase 2 J201"
+        ],
+        "main_risk": "Que el crecimiento de IBTROZI se desacelere antes de que bajen las pérdidas, dejando al rebote sin respaldo comercial y reavivando el riesgo de refinanciación.",
+        "time_horizon": "months",
+        "suggested_target_pct": 43.0,
+        "setup_type": "momentum_continuation",
+        "asset_type": "stock",
+        "name": "Nuvation Bio Inc.",
+        "composite_score": 6.65,
+        "technical_score": 6,
+        "fundamental_score": 7,
+        "sentiment_score": 7,
+        "_critique": "trim",
+        "suggested_stoploss_pct": -16.7,
+        "suggested_position_size_pct": 1.0,
+        "asymmetry_ratio": 2.57
+      },
+      {
+        "rank": 2,
+        "ticker": "HOS",
+        "recommendation": "hold",
+        "confidence": 0.61,
+        "thesis": "La compresión técnica con volumen anómalo, ingresos al alza un 47,3% y compras de directivos abre la posibilidad de recuperar buena parte de la caída trimestral.",
+        "entry_rationale": "El volumen ya destaca y el precio recuperó la EMA20, pero sigue bajo la EMA50 y la EMA200; la entrada se activa solo si rompe la compresión al alza y el OBV empieza a confirmar.",
+        "key_catalysts": [
+          "Posible ruptura de la compresión técnica con un z-score de volumen de 2,2",
+          "Cinco compras de directivos por 3,25 millones de USD, sin ventas reportadas"
+        ],
+        "main_risk": "Que el volumen refleje un rebote pasajero sin acumulación y que un deterioro del crédito de alto rendimiento vuelva a presionar a la acción por su deuda neta.",
+        "time_horizon": "weeks",
+        "suggested_target_pct": 49.0,
+        "setup_type": "squeeze_release",
+        "asset_type": "stock",
+        "name": "Hornbeck Offshore Services, Inc",
+        "composite_score": 6.6,
+        "technical_score": 5,
+        "fundamental_score": 9,
+        "sentiment_score": 5,
+        "_critique": "trim",
+        "suggested_stoploss_pct": -18.5,
+        "suggested_position_size_pct": 1.0,
+        "asymmetry_ratio": 2.65
+      },
+      {
+        "rank": 3,
+        "ticker": "SMWB",
+        "recommendation": "hold",
+        "confidence": 0.58,
+        "thesis": "La compresión técnica con acumulación y revisiones de BPA al alza ofrece una vía de revalorización propia pese al rezago de tecnología.",
+        "entry_rationale": "El volumen de 1,85 veces el promedio y la divergencia alcista del OBV ponen el setup en foco ahora, pero la cercanía al máximo anual y el ADX bajo exigen una ruptura sostenida, no una compra en el primer salto.",
+        "key_catalysts": [
+          "Compresión técnica activa con expansión de volumen y acumulación en OBV",
+          "25 revisiones netas al alza de BPA en 30 días"
+        ],
+        "main_risk": "Que la ruptura falle cerca del máximo anual y que el EBITDA negativo y la liquidez corriente ajustada impidan una expansión del múltiplo.",
+        "time_horizon": "months",
+        "suggested_target_pct": 45.0,
+        "setup_type": "squeeze_release",
+        "asset_type": "stock",
+        "name": "Similarweb Ltd.",
+        "composite_score": 6.1,
+        "technical_score": 7,
+        "fundamental_score": 6,
+        "sentiment_score": 5,
+        "_critique": "trim",
+        "suggested_stoploss_pct": -16.6,
+        "suggested_position_size_pct": 1.0,
+        "asymmetry_ratio": 2.71
+      }
+    ],
+    "assets_to_avoid": [
+      "RXRX",
+      "SANA",
+      "PRG",
+      "AEVA",
+      "TFIN"
+    ],
+    "avoid_reasoning": "RXRX combina caja neta e interés corto elevado, pero el volumen no confirma y el ensayo de fase 3 está previsto para 2027. SANA tiene el mayor impulso de volumen, pero ya subió un 44% en cinco días, carece de un hito verificable y su autonomía de caja requiere validación. PRG está extendida sin expansión de volumen y con revisiones de BPA a la baja. AEVA combina beta de 3,22 con un rebote de bajo volumen, y en TFIN el volumen elevado acompaña distribución, no acumulación.",
+    "portfolio_note": "Solo tres candidatos justifican vigilancia; completar diez diluiría la calidad y ninguno justifica entrada inmediata. Las tesis de biotecnología, industriales y software tienen motores distintos, pero comparten sensibilidad a una recaída de las small caps; escalonar entradas solo tras confirmación y mantener cada sector por debajo del 40% de la cartera.",
+    "_pruned_before_synthesis": [
+      "AI: podado (composite 4.85 < 5.0)",
+      "CHPT: podado (composite 4.42 < 5.0)",
+      "WEN: podado (composite 4.42 < 5.0)",
+      "FCEL: podado (composite 4.8 < 5.0)",
+      "HFG.DE: podado (composite 4.25 < 5.0)",
+      "BEAM: podado (composite 4.42 < 5.0)",
+      "WOLF: podado (composite 3.9 < 5.0)",
+      "CTKB: podado (fuera de top 15 por composite)"
+    ],
+    "_top_picks_raw_llm": [
+      {
+        "rank": 1,
+        "ticker": "NUVB",
+        "recommendation": "hold",
+        "confidence": 0.69,
+        "thesis": "El crecimiento comercial de IBTROZI y los datos de seguimiento de safusidenib dan al rebote un motor propio, con caja neta y un 17,7% del flotante en corto como posible amplificador.",
+        "entry_rationale": "El rebote diario del 12,56% y la acumulación en OBV justifican vigilarla ahora, pero con el RSI de siete días en 80 no conviene perseguirla: la entrada requiere una consolidación que conserve la acumulación y una reanudación con volumen.",
+        "key_catalysts": [
+          "Ventas estadounidenses de IBTROZI al alza un 18% trimestral",
+          "Datos de seguimiento a largo plazo de safusidenib en el ensayo de fase 2 J201"
+        ],
+        "main_risk": "Que el crecimiento de IBTROZI se desacelere antes de que bajen las pérdidas, dejando al rebote sin respaldo comercial y reavivando el riesgo de refinanciación.",
+        "time_horizon": "months",
+        "suggested_target_pct": 43.0,
+        "setup_type": "momentum_continuation"
+      },
+      {
+        "rank": 2,
+        "ticker": "HOS",
+        "recommendation": "hold",
+        "confidence": 0.61,
+        "thesis": "La compresión técnica con volumen anómalo, ingresos al alza un 47,3% y compras de directivos abre la posibilidad de recuperar buena parte de la caída trimestral.",
+        "entry_rationale": "El volumen ya destaca y el precio recuperó la EMA20, pero sigue bajo la EMA50 y la EMA200; la entrada se activa solo si rompe la compresión al alza y el OBV empieza a confirmar.",
+        "key_catalysts": [
+          "Posible ruptura de la compresión técnica con un z-score de volumen de 2,2",
+          "Cinco compras de directivos por 3,25 millones de USD, sin ventas reportadas"
+        ],
+        "main_risk": "Que el volumen refleje un rebote pasajero sin acumulación y que un deterioro del crédito de alto rendimiento vuelva a presionar a la acción por su deuda neta.",
+        "time_horizon": "weeks",
+        "suggested_target_pct": 49.0,
+        "setup_type": "squeeze_release"
+      },
+      {
+        "rank": 3,
+        "ticker": "SMWB",
+        "recommendation": "hold",
+        "confidence": 0.58,
+        "thesis": "La compresión técnica con acumulación y revisiones de BPA al alza ofrece una vía de revalorización propia pese al rezago de tecnología.",
+        "entry_rationale": "El volumen de 1,85 veces el promedio y la divergencia alcista del OBV ponen el setup en foco ahora, pero la cercanía al máximo anual y el ADX bajo exigen una ruptura sostenida, no una compra en el primer salto.",
+        "key_catalysts": [
+          "Compresión técnica activa con expansión de volumen y acumulación en OBV",
+          "25 revisiones netas al alza de BPA en 30 días"
+        ],
+        "main_risk": "Que la ruptura falle cerca del máximo anual y que el EBITDA negativo y la liquidez corriente ajustada impidan una expansión del múltiplo.",
+        "time_horizon": "months",
+        "suggested_target_pct": 45.0,
+        "setup_type": "squeeze_release"
+      }
+    ],
+    "_critique": {
+      "verdicts": [
+        {
+          "ticker": "NUVB",
+          "bear_arguments": [
+            "La cobertura de intereses es negativa y la deuda bruta asciende a USD 468 millones; no se facilita el calendario de vencimientos.",
+            "El RSI de 7 días está en 80 y hay cuatro revisiones de EPS a la baja en 30 días, pese al rebote diario del 12,56%."
+          ],
+          "verdict": "trim",
+          "premortem": "El rebote se agota tras la sobrecompra y las revisiones bajistas, mientras los inversores cuestionan la financiación de las pérdidas.",
+          "data_inconsistencies": [
+            "La tesis de crecimiento convive con cuatro revisiones de EPS a la baja en 30 días."
+          ],
+          "reason": "La cobertura de intereses negativa y las revisiones bajistas justifican reducir riesgo; los datos incompletos impiden un veto."
+        },
+        {
+          "ticker": "HOS",
+          "bear_arguments": [
+            "El volumen es 1,49 veces el promedio, pero el OBV aún no confirma acumulación y el precio sigue bajo EMA50 y EMA200.",
+            "La deuda neta/EBITDA es 2,07x y el retorno a 3 meses es -37,27%, en un contexto de HYG/IEF a 3 meses de -1,4%."
+          ],
+          "verdict": "trim",
+          "premortem": "La compresión se resuelve a la baja sin confirmación del OBV y el deterioro del crédito vuelve a penalizar la deuda neta.",
+          "data_inconsistencies": [
+            "El setup técnico es squeeze_release, pero fundamental.squeeze_setup es none: se describe compresión técnica, no un squeeze de cortos; el interés corto es 4,74%."
+          ],
+          "reason": "La falta de confirmación del OBV y la tendencia bajo EMA50/EMA200 hacen especulativa la entrada."
+        },
+        {
+          "ticker": "SMWB",
+          "bear_arguments": [
+            "El ratio corriente es 0,78 y el EBITDA es negativo, pese a la caja neta de USD 37,1 millones.",
+            "sector_etf XLK está lagging, con -5,8% a un mes y -11,7% a tres meses; specific_catalysts está vacío y el ADX es 12,62."
+          ],
+          "verdict": "trim",
+          "premortem": "La ruptura falla cerca de máximos al persistir la debilidad sectorial y los inversores vuelven a centrarse en la liquidez ajustada.",
+          "data_inconsistencies": [
+            "fundamental.key_risks afirma que no se aportó confirmación de volumen u OBV, mientras technical indica volume_vs_avg 1,85, OBV acumulando y divergencia alcista.",
+            "El setup técnico es squeeze_release, pero fundamental.squeeze_setup es none: se describe compresión técnica, no un squeeze de cortos; el interés corto cayó 24,95%."
+          ],
+          "reason": "El sector rezagado sin catalizador duro identificado y el ratio corriente de 0,78 justifican reducir riesgo."
+        }
+      ],
+      "market_note": "IWM está bajo EMA50 y EMA200, mientras HYG/IEF cae 1,4% a tres meses; los tres setups son sensibles a un fallo del rebote. No se aportan fechas de resultados ni datos de shelf u ofertas 424b5, por lo que esas puertas no pueden cerrarse; no se identifica una tesis duplicada entre los tres picks."
+    },
+    "sector_exposure": {
+      "Healthcare": 33.3,
+      "Industrials": 33.3,
+      "Technology": 33.3
+    },
+    "risk_adjustments": [
+      "NUVB: TRIM del critico (La cobertura de intereses negativa y las revisiones bajistas justifican reducir riesgo; los datos incompletos impiden un veto.)",
+      "HOS: TRIM del critico (La falta de confirmación del OBV y la tendencia bajo EMA50/EMA200 hacen especulativa la entrada.)",
+      "SMWB: TRIM del critico (El sector rezagado sin catalizador duro identificado y el ratio corriente de 0,78 justifican reducir riesgo.)",
+      "NUVB: stop -16.7% (3x ATR 5.6%)",
+      "NUVB: position size 2.0% (riesgo fijo 0.4% / stop 16.7%)",
+      "NUVB: position size 2.0% -> 1.0% (trim del critico x0.5)",
+      "HOS: stop -18.5% (3x ATR 6.2%)",
+      "HOS: position size 2.0% (riesgo fijo 0.4% / stop 18.5%)",
+      "HOS: position size 2.0% -> 1.0% (trim del critico x0.5)",
+      "SMWB: stop -16.6% (3x ATR 5.5%)",
+      "SMWB: position size 2.0% (riesgo fijo 0.4% / stop 16.6%)",
+      "SMWB: position size 2.0% -> 1.0% (trim del critico x0.5)"
+    ],
+    "_cost_summary": {
+      "llm_calls": 58,
+      "input_tokens": 105543,
+      "cached_tokens": 13272,
+      "output_tokens": 16820,
+      "reasoning_tokens": 591,
+      "estimated_cost_usd": 0.124103,
+      "by_agent": {
+        "TechnicalAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 23,
+          "input_tokens": 33241,
+          "cached_tokens": 0,
+          "output_tokens": 5836,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.006243
+        },
+        "SentimentAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 23,
+          "input_tokens": 32423,
+          "cached_tokens": 0,
+          "output_tokens": 4281,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.005384
+        },
+        "FundamentalAgent": {
+          "model_alias": "mid-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 10,
+          "input_tokens": 22295,
+          "cached_tokens": 13272,
+          "output_tokens": 4173,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.061104
+        },
+        "SynthesisAgent": {
+          "model_alias": "synthesis-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 1,
+          "input_tokens": 12851,
+          "cached_tokens": 0,
+          "output_tokens": 1658,
+          "reasoning_tokens": 512,
+          "cost_usd": 0.042282
+        },
+        "CriticAgent": {
+          "model_alias": "critic-agent",
+          "models_seen": [
+            "gpt-6.1-terra"
+          ],
+          "calls": 1,
+          "input_tokens": 4733,
+          "cached_tokens": 0,
+          "output_tokens": 872,
+          "reasoning_tokens": 79,
+          "cost_usd": 0.009093
+        }
+      },
+      "fallbacks": []
+    },
+    "_followup_watch": []
+  }
+}
