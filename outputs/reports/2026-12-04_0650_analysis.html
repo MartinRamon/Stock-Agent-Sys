@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informe scout — 04/12/2026 06:50</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; background:#0f1420; color:#e6e9ef; font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; line-height:1.5; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 34px 0 12px; border-bottom:1px solid #263043; padding-bottom:6px; }
+.sub { color:#93a0b5; font-size:13px; margin-bottom:20px; }
+.regime { display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; }
+.regime.risk_on { background:#123524; color:#4ade80; }
+.regime.risk_off { background:#3a1620; color:#f87171; }
+.regime.mixed { background:#33291a; color:#fbbf24; }
+.intro { background:#161d2c; border:1px solid #263043; border-radius:12px; padding:16px 18px; font-size:14px; }
+.intro b { color:#fff; }
+.intro a { color:#7dd3fc; }
+.ctx { background:#141a27; border-left:3px solid #3b82f6; padding:12px 16px; border-radius:0 8px 8px 0; margin:10px 0 4px; }
+.card { background:#161d2c; border:1px solid #263043; border-radius:14px; padding:18px 20px; margin:16px 0; }
+.card-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.rank { background:#1f2a3d; color:#7dd3fc; font-weight:700; width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:15px; }
+.tk { font-size:21px; font-weight:700; letter-spacing:.3px; }
+.name { color:#93a0b5; font-size:13px; }
+.badge { padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; }
+.b-stock { background:#1e293b; color:#93c5fd; }
+.b-strong_buy { background:#0f3d28; color:#4ade80; }
+.b-buy { background:#12352c; color:#5eead4; }
+.b-hold { background:#2b2b2b; color:#cbd5e1; }
+.b-keep { background:#0f3d28; color:#4ade80; }
+.b-trim { background:#3a2c12; color:#fbbf24; }
+.b-new { background:#12351f; color:#4ade80; }
+.b-follow { background:#3a2c12; color:#fbbf24; }
+.followup { background:#1c1710; border-left:3px solid #fbbf24; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:10px; }
+.followup b { color:#fbbf24; }
+table.watch { width:100%; border-collapse:collapse; font-size:13px; margin:8px 0; }
+table.watch th, table.watch td { text-align:left; padding:7px 9px; border-bottom:1px solid #263043; }
+table.watch th { color:#8b97ad; font-size:11px; text-transform:uppercase; letter-spacing:.4px; }
+.thesis { font-size:15px; color:#f1f5f9; margin:14px 0 6px; }
+.metrics { display:flex; gap:10px; flex-wrap:wrap; margin:14px 0; }
+.metric { flex:1; min-width:120px; background:#111827; border:1px solid #263043; border-radius:10px; padding:10px 12px; }
+.metric .k { font-size:11px; color:#8b97ad; text-transform:uppercase; letter-spacing:.4px; }
+.metric .v { font-size:19px; font-weight:700; margin-top:2px; }
+.trade { display:flex; gap:10px; flex-wrap:wrap; margin:12px 0; }
+.leg { flex:1; min-width:110px; text-align:center; border-radius:10px; padding:10px; font-weight:700; }
+.leg small { display:block; font-weight:500; font-size:11px; opacity:.8; margin-bottom:2px; }
+.leg.entry { background:#1e293b; color:#cbd5e1; }
+.leg.target { background:#0f3d28; color:#4ade80; }
+.leg.stop { background:#3a1620; color:#f87171; }
+.bars { margin:12px 0; }
+.barrow { display:flex; align-items:center; gap:10px; margin:5px 0; font-size:13px; }
+.barrow .lbl { width:110px; color:#93a0b5; }
+.track { flex:1; height:9px; background:#1f2a3d; border-radius:999px; overflow:hidden; }
+.fill { height:100%; border-radius:999px; }
+.barrow .num { width:44px; text-align:right; font-variant-numeric:tabular-nums; }
+.chips { margin:8px 0; }
+.chip { display:inline-block; background:#1a2436; color:#a5b4cf; border:1px solid #2b3852; border-radius:999px; padding:3px 10px; font-size:12px; margin:3px 4px 0 0; }
+.risk { background:#241318; border-left:3px solid #ef4444; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:10px; }
+.risk b { color:#fca5a5; }
+.critic { background:#1c1710; border-left:3px solid #f59e0b; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:8px; }
+.meta { color:#8b97ad; font-size:12px; margin-top:10px; }
+.adjlist, .avoidlist { font-size:13px; color:#c7d0e0; }
+.adjlist li, .avoidlist li { margin:3px 0; }
+.foot { margin-top:34px; padding-top:14px; border-top:1px solid #263043; color:#8b97ad; font-size:12px; }
+.foot a { color:#7dd3fc; }
+.sector { display:flex; align-items:center; gap:10px; margin:5px 0; font-size:13px; }
+.sector .lbl { width:150px; }
+</style></head>
+<body><div class="wrap">
+  <h1>Informe del scout small-cap</h1>
+  <div class="sub">04/12/2026 06:50 · Régimen de mercado:
+    <span class="regime mixed">mixed</span>
+    · 1 picks · run <code>356322db</code> · LLM: 56 llamadas · 96,262 in / 15,217 out · <b>$0.1033</b></div>
+
+  <div class="intro">
+    <b>Cómo leer esto.</b> Cada tarjeta es una idea de inversión. El
+    <b>Composite</b> (0-10) resume la calidad combinando Técnico, Fundamental y
+    Sentimiento. La <b>Asimetría</b> es cuánto puedes ganar por cada unidad que
+    arriesgas (buscamos ≥2,5:1). El <b>Objetivo</b> es dónde vender con ganancia
+    y el <b>Stop</b> dónde salir para cortar pérdidas. El <b>Tamaño de posición</b>
+    ya está calculado para que cada idea arriesgue lo mismo de tu capital.
+    ¿Términos que no entiendes? → <a href="../../GLOSARIO.md">GLOSARIO.md</a>.
+  </div>
+
+  <div class="ctx"><b>Contexto de mercado.</b> El VIX cayó un 31% en cinco días y su curva sigue sin backwardation, pero IWM permanece por debajo de las EMA50 y EMA200: hay una posible inflexión, no una recuperación confirmada. Biotecnología e industriales lideran en términos relativos, mientras que el 10Y al 5,08% y el retroceso trimestral de HYG/IEF favorecen balances sólidos y entradas selectivas.</div>
+
+  <h2>🆕 Nuevas ideas (1)</h2>
+    <div class="card">
+      <div class="card-head">
+        <span class="rank">#1</span>
+        <span class="tk">RXRX</span>
+        <span class="name">Recursion Pharmaceuticals, Inc.</span>
+        <span class="badge b-stock">stock</span>
+        <span class="badge b-hold">hold</span>
+        <span class="badge b-new">🆕 nueva</span>
+      </div>
+
+      <div class="thesis">La caja neta de 475,2 millones de dólares respalda una reversión temprana en un sector líder, con potencial de amplificación por el 23,29% del flotante en corto tras el acuerdo con la FDA sobre el criterio de valoración de fase 3 de REC-4881.</div>
+      
+
+      <div class="metrics">
+        <div class="metric"><div class="k">Composite</div><div class="v" style="color:#4ade80">6.7/10</div></div>
+        <div class="metric"><div class="k">Confianza</div><div class="v">64%</div></div>
+        <div class="metric"><div class="k">Asimetría</div><div class="v">2.6 : 1</div></div>
+        <div class="metric"><div class="k">Tamaño posición</div><div class="v">0.8%</div></div>
+      </div>
+
+      <div class="trade">
+        <div class="leg entry"><small>Entrada</small>—</div>
+        <div class="leg target"><small>Objetivo</small>+65.0%</div>
+        <div class="leg stop"><small>Stop (salida)</small>-25.0%</div>
+      </div>
+
+      <div class="bars">
+        <div class="barrow"><span class="lbl">Técnico</span><span class="track"><span class="fill" style="width:60%;background:#fbbf24"></span></span><span class="num">6.0</span></div>
+        <div class="barrow"><span class="lbl">Fundamental</span><span class="track"><span class="fill" style="width:70%;background:#4ade80"></span></span><span class="num">7.0</span></div>
+        <div class="barrow"><span class="lbl">Sentimiento</span><span class="track"><span class="fill" style="width:70%;background:#4ade80"></span></span><span class="num">7.0</span></div>
+      </div>
+
+      <div><b>¿Por qué ahora?</b> El cruce alcista reciente del MACD, el precio por encima de las EMA20 y EMA50 y la acumulación en OBV justifican vigilarla ahora, pero no entrar todavía: con volumen de apenas 0,7 veces la media, esperaría una ruptura acompañada de expansión de volumen.</div>
+      <div class="chips"><b>Catalizadores:</b> <span class="chip">Acuerdo con la FDA sobre el criterio de valoración clave del ensayo registracional de fase 3 de REC-4881</span><span class="chip">Ensayo de fase 3 previsto para 2027, sin fecha concreta en los datos aportados</span></div>
+      <div class="risk"><b>Riesgo principal:</b> Que el acuerdo con la FDA no sostenga una revalorización antes del ensayo y la quema de caja vuelva a dominar la tesis en una acción que cotiza a 24,9 veces ventas sobre valor empresa.</div>
+      <div class="critic"><b>Crítico (2ª opinión): Reducido (trim)</b> — Trim por volumen de 0.7x sin confirmación de ruptura y por datos incompletos sobre earnings y posible dilución; la caja neta de 475.2 millones y XBI leading sostienen la plausibilidad de la tesis.</div>
+      <div class="meta">Setup: reversal · Horizonte: months</div>
+    </div>
+    
+
+  <h2>👀 Ideas previas fuera del top de hoy</h2><p class="sub">Señales recientes que hoy no repiten. Si mantienes posición, revisa la guía; si no, ignóralas.</p><table class="watch"><tr><th>Ticker</th><th>Señalado</th><th>Composite entonces</th><th>Estado hoy</th><th>Guía</th></tr><tr><td><b>HOS</b></td><td>2026-12-03</td><td>6.6</td><td>no paso el screener hoy (momentum apagado)</td><td>mantener plan original (stop/target del dia del pick)</td></tr><tr><td><b>NUVB</b></td><td>2026-12-03</td><td>6.65</td><td>no paso el screener hoy (momentum apagado)</td><td>mantener plan original (stop/target del dia del pick)</td></tr><tr><td><b>SMWB</b></td><td>2026-12-03</td><td>6.1</td><td>no paso el screener hoy (momentum apagado)</td><td>mantener plan original (stop/target del dia del pick)</td></tr></table>
+  <h2>Ajustes automáticos de riesgo</h2><p class="sub">Lo que la capa determinista (sin LLM) corrigió sobre la propuesta: stops por volatilidad, tamaños por riesgo fijo, vetos y trims.</p><ul class="adjlist"><li>RXRX: TRIM del critico (Trim por volumen de 0.7x sin confirmación de ruptura y por datos incompletos sobre earnings y posible dilución; la caja neta de 475.2 millones y XBI leading sos)</li><li>RXRX: stop -25.0% (3x ATR 9.0%)</li><li>RXRX: position size 1.6% (riesgo fijo 0.4% / stop 25%)</li><li>RXRX: position size 1.6% -&gt; 0.8% (trim del critico x0.5)</li></ul>
+  <h2>Exposición por sector</h2><div class="sector"><span class="lbl">Healthcare</span><span class="track"><span class="fill" style="width:100%;background:#3b82f6"></span></span><span class="num">100.0%</span></div>
+  <h2>Activos a evitar</h2><p><b>ATRC, EPAC, ARDX, SANA, YSWY, CHPT, AMBQ</b></p><p class="sub">ATRC y EPAC tienen balances sólidos, pero el OBV en distribución y la falta de volumen confirmatorio pesan más que sus novedades operativas. ARDX sí tiene volumen excepcional, pero llega extendida tras subir un 19,74% en cinco días y con cobertura de intereses negativa. SANA combina un rebote del 41,3% en cinco días con RSI de corto plazo de 79,6 y ningún catalizador corporativo verificable. En YSWY pesan el apalancamiento y la baja cobertura de intereses; en CHPT, el riesgo de refinanciación y la distribución en OBV pese al volumen anómalo. AMBQ sigue bajo sus medias de 50 y 200 días, con volumen de 0,51 veces la media y su sector rezagado.</p>
+  <h2>Nota de cartera</h2><p>De los ocho nombres recibidos, solo RXRX queda en el ranking y en vigilancia, sin entrada inmediata. Su catalizador es propio, pero su beta de 2,33 implica sensibilidad al mercado; no añadir otras biotecnológicas para completar cupo ni superar el 40% de exposición a salud si se activa la entrada.</p>
+
+  <div class="foot">
+    Generado automáticamente por el scout multi-agente. <b>No es asesoramiento
+    financiero.</b> Small-cap = alto riesgo: espera drawdowns &gt;25% y picks
+    que pueden caer 50%+ en días. Glosario de términos: <a href="../../GLOSARIO.md">GLOSARIO.md</a>.
+  </div>
+</div></body></html>

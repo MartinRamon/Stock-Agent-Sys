@@ -1,0 +1,209 @@
+{
+  "run_id": "356322db-52c2-4452-8a96-689330c3e876",
+  "synthesis": {
+    "market_context": "El VIX cayó un 31% en cinco días y su curva sigue sin backwardation, pero IWM permanece por debajo de las EMA50 y EMA200: hay una posible inflexión, no una recuperación confirmada. Biotecnología e industriales lideran en términos relativos, mientras que el 10Y al 5,08% y el retroceso trimestral de HYG/IEF favorecen balances sólidos y entradas selectivas.",
+    "macro_regime": "mixed",
+    "top_picks": [
+      {
+        "rank": 1,
+        "ticker": "RXRX",
+        "recommendation": "hold",
+        "confidence": 0.64,
+        "thesis": "La caja neta de 475,2 millones de dólares respalda una reversión temprana en un sector líder, con potencial de amplificación por el 23,29% del flotante en corto tras el acuerdo con la FDA sobre el criterio de valoración de fase 3 de REC-4881.",
+        "entry_rationale": "El cruce alcista reciente del MACD, el precio por encima de las EMA20 y EMA50 y la acumulación en OBV justifican vigilarla ahora, pero no entrar todavía: con volumen de apenas 0,7 veces la media, esperaría una ruptura acompañada de expansión de volumen.",
+        "key_catalysts": [
+          "Acuerdo con la FDA sobre el criterio de valoración clave del ensayo registracional de fase 3 de REC-4881",
+          "Ensayo de fase 3 previsto para 2027, sin fecha concreta en los datos aportados"
+        ],
+        "main_risk": "Que el acuerdo con la FDA no sostenga una revalorización antes del ensayo y la quema de caja vuelva a dominar la tesis en una acción que cotiza a 24,9 veces ventas sobre valor empresa.",
+        "time_horizon": "months",
+        "suggested_target_pct": 65.0,
+        "setup_type": "reversal",
+        "asset_type": "stock",
+        "name": "Recursion Pharmaceuticals, Inc.",
+        "composite_score": 6.65,
+        "technical_score": 6,
+        "fundamental_score": 7,
+        "sentiment_score": 7,
+        "_critique": "trim",
+        "suggested_stoploss_pct": -25.0,
+        "suggested_position_size_pct": 0.8,
+        "asymmetry_ratio": 2.6
+      }
+    ],
+    "assets_to_avoid": [
+      "ATRC",
+      "EPAC",
+      "ARDX",
+      "SANA",
+      "YSWY",
+      "CHPT",
+      "AMBQ"
+    ],
+    "avoid_reasoning": "ATRC y EPAC tienen balances sólidos, pero el OBV en distribución y la falta de volumen confirmatorio pesan más que sus novedades operativas. ARDX sí tiene volumen excepcional, pero llega extendida tras subir un 19,74% en cinco días y con cobertura de intereses negativa. SANA combina un rebote del 41,3% en cinco días con RSI de corto plazo de 79,6 y ningún catalizador corporativo verificable. En YSWY pesan el apalancamiento y la baja cobertura de intereses; en CHPT, el riesgo de refinanciación y la distribución en OBV pese al volumen anómalo. AMBQ sigue bajo sus medias de 50 y 200 días, con volumen de 0,51 veces la media y su sector rezagado.",
+    "portfolio_note": "De los ocho nombres recibidos, solo RXRX queda en el ranking y en vigilancia, sin entrada inmediata. Su catalizador es propio, pero su beta de 2,33 implica sensibilidad al mercado; no añadir otras biotecnológicas para completar cupo ni superar el 40% de exposición a salud si se activa la entrada.",
+    "_pruned_before_synthesis": [
+      "FFIN: podado (composite 3.42 < 5.0)",
+      "ENR: podado (composite 4.67 < 5.0)",
+      "VECO: podado (composite 4.83 < 5.0)",
+      "LOCO: podado (composite 3.83 < 5.0)",
+      "RCUS: podado (composite 3.17 < 5.0)",
+      "EOLS: podado (composite 4.25 < 5.0)",
+      "PLSE: podado (composite 4.67 < 5.0)",
+      "BEAM: podado (composite 4.42 < 5.0)",
+      "FIRY: podado (composite 4.75 < 5.0)",
+      "WOLF: podado (composite 3.9 < 5.0)",
+      "STRA: podado (composite 2.42 < 5.0)",
+      "PAM: podado (composite 3.25 < 5.0)",
+      "HTLD: podado (composite 4.4 < 5.0)",
+      "OTLY: podado (composite 3.17 < 5.0)"
+    ],
+    "_top_picks_raw_llm": [
+      {
+        "rank": 1,
+        "ticker": "RXRX",
+        "recommendation": "hold",
+        "confidence": 0.64,
+        "thesis": "La caja neta de 475,2 millones de dólares respalda una reversión temprana en un sector líder, con potencial de amplificación por el 23,29% del flotante en corto tras el acuerdo con la FDA sobre el criterio de valoración de fase 3 de REC-4881.",
+        "entry_rationale": "El cruce alcista reciente del MACD, el precio por encima de las EMA20 y EMA50 y la acumulación en OBV justifican vigilarla ahora, pero no entrar todavía: con volumen de apenas 0,7 veces la media, esperaría una ruptura acompañada de expansión de volumen.",
+        "key_catalysts": [
+          "Acuerdo con la FDA sobre el criterio de valoración clave del ensayo registracional de fase 3 de REC-4881",
+          "Ensayo de fase 3 previsto para 2027, sin fecha concreta en los datos aportados"
+        ],
+        "main_risk": "Que el acuerdo con la FDA no sostenga una revalorización antes del ensayo y la quema de caja vuelva a dominar la tesis en una acción que cotiza a 24,9 veces ventas sobre valor empresa.",
+        "time_horizon": "months",
+        "suggested_target_pct": 65.0,
+        "setup_type": "reversal"
+      }
+    ],
+    "_critique": {
+      "verdicts": [
+        {
+          "ticker": "RXRX",
+          "bear_arguments": [
+            "El volumen es 0.7 veces la media, por debajo del umbral de 0.8: la reversión aún no tiene confirmación de ruptura.",
+            "El FCF es negativo en 203.1 millones de dólares y EV/ventas es 24.9x; la quema de caja y la valoración pueden pesar sobre la acción."
+          ],
+          "verdict": "trim",
+          "premortem": "En 30 días, la reversión podría fallar si no aparece volumen comprador y el mercado vuelve a centrarse en la quema de caja. La beta de 2.33 y el ATR de 8.98% del precio podrían amplificar la pérdida.",
+          "data_inconsistencies": [
+            "El análisis fundamental afirma que no se aportan datos de volumen u OBV, pero el análisis técnico reporta volumen de 0.7x y OBV acumulando.",
+            "La recomendación del PM es 'hold', mientras que la recomendación del análisis completo es 'buy'.",
+            "No se aportan fecha de earnings, interest_coverage ni datos de shelf_dilution_risk o active_offering_424b5; esas comprobaciones quedan incompletas."
+          ],
+          "reason": "Trim por volumen de 0.7x sin confirmación de ruptura y por datos incompletos sobre earnings y posible dilución; la caja neta de 475.2 millones y XBI leading sostienen la plausibilidad de la tesis."
+        }
+      ],
+      "market_note": "VOL_INFLECTION sigue siendo mixto: IWM está bajo sus EMA50 y EMA200 y HYG/IEF cae 1.3% en tres meses. No hay concentración entre picks, ya que solo se recibió RXRX."
+    },
+    "sector_exposure": {
+      "Healthcare": 100.0
+    },
+    "risk_adjustments": [
+      "RXRX: TRIM del critico (Trim por volumen de 0.7x sin confirmación de ruptura y por datos incompletos sobre earnings y posible dilución; la caja neta de 475.2 millones y XBI leading sos)",
+      "RXRX: stop -25.0% (3x ATR 9.0%)",
+      "RXRX: position size 1.6% (riesgo fijo 0.4% / stop 25%)",
+      "RXRX: position size 1.6% -> 0.8% (trim del critico x0.5)"
+    ],
+    "_cost_summary": {
+      "llm_calls": 56,
+      "input_tokens": 96262,
+      "cached_tokens": 13272,
+      "output_tokens": 15217,
+      "reasoning_tokens": 168,
+      "estimated_cost_usd": 0.103259,
+      "by_agent": {
+        "TechnicalAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 22,
+          "input_tokens": 31749,
+          "cached_tokens": 0,
+          "output_tokens": 5422,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.005886
+        },
+        "SentimentAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 22,
+          "input_tokens": 30738,
+          "cached_tokens": 0,
+          "output_tokens": 4360,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.005253
+        },
+        "FundamentalAgent": {
+          "model_alias": "mid-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 10,
+          "input_tokens": 22321,
+          "cached_tokens": 13272,
+          "output_tokens": 4137,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.060796
+        },
+        "SynthesisAgent": {
+          "model_alias": "synthesis-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 1,
+          "input_tokens": 9135,
+          "cached_tokens": 0,
+          "output_tokens": 849,
+          "reasoning_tokens": 125,
+          "cost_usd": 0.02676
+        },
+        "CriticAgent": {
+          "model_alias": "critic-agent",
+          "models_seen": [
+            "gpt-6.1-terra"
+          ],
+          "calls": 1,
+          "input_tokens": 2319,
+          "cached_tokens": 0,
+          "output_tokens": 449,
+          "reasoning_tokens": 43,
+          "cost_usd": 0.004564
+        }
+      },
+      "fallbacks": []
+    },
+    "_followup_watch": [
+      {
+        "ticker": "HOS",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.6,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      },
+      {
+        "ticker": "NUVB",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.65,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      },
+      {
+        "ticker": "SMWB",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.1,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      }
+    ]
+  }
+}
