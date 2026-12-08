@@ -1,0 +1,134 @@
+{
+  "run_id": "8bcf47d2-8920-4e34-8e8d-518a40b6df86",
+  "synthesis": {
+    "market_context": "IWM cotiza por debajo de sus EMA50 y EMA200, el VIX subió un 11,6% en cinco días y HYG/IEF cayó un 2,63% en tres meses: el deterioro de las small caps viene acompañado de estrés crediticio. Biotecnología y salud lideran, pero ninguno de los cinco candidatos pertenece a esos sectores.",
+    "macro_regime": "risk_off",
+    "top_picks": [],
+    "assets_to_avoid": [
+      "PTRN",
+      "CXW",
+      "HAWK",
+      "FSLY",
+      "MNR"
+    ],
+    "avoid_reasoning": "Orden relativo del más cercano a una entrada al menos atractivo: PTRN lidera por caja neta, FCF positivo y resultados por encima de lo esperado con guía al alza, pero su cobertura de intereses reportada es negativa y el volumen de 0,48x no confirma la continuidad. CXW combina beta baja, acumulación y recompra, pero la cobertura de 3,53x queda por debajo del mínimo de 4x, el FCF no está conciliado con el flujo operativo y el volumen de 0,32x no confirma la ruptura. HAWK tiene caja neta y fuerza relativa, pero su beta de 1,53, el flujo operativo negativo y la falta de un catalizador verificable debilitan la entrada. FSLY muestra acumulación y compresión, pero no confirma una ruptura con volumen; además, su cobertura es negativa y tecnología está rezagada. MNR ofrece FCF positivo y compras de insiders, pero sigue en distribución y por debajo de sus tres medias, con cobertura de solo 2,98x.",
+    "portfolio_note": "Solo se recibieron cinco candidatos y ninguno supera el filtro de entrada. No abrir posiciones evita añadir exposición sectorial; si CXW y HAWK se reevalúan, ambos computan para el mismo límite del 40% en Industriales.",
+    "_pruned_before_synthesis": [
+      "EPAC: podado (composite 4.25 < 5.0)",
+      "CHPT: podado (composite 4.25 < 5.0)",
+      "DXC: podado (composite 4.05 < 5.0)",
+      "USAC: podado (composite 3.42 < 5.0)",
+      "SOLB.BR: podado (composite 4.75 < 5.0)",
+      "PVLA: podado (composite 4.65 < 5.0)",
+      "VSH: podado (composite 4.6 < 5.0)",
+      "ASPI: podado (composite 3.58 < 5.0)",
+      "RXRX: podado (composite 4.08 < 5.0)",
+      "USAR: podado (composite 2.83 < 5.0)",
+      "CVSA: podado (composite 4.42 < 5.0)",
+      "SANA: podado (composite 3.83 < 5.0)",
+      "CTY: podado (composite 4.0 < 5.0)",
+      "QS: podado (composite 3.25 < 5.0)",
+      "AXTI: podado (composite 2.67 < 5.0)",
+      "SPRY: podado (composite 3.83 < 5.0)",
+      "LMND: podado (composite 3.25 < 5.0)",
+      "PRAA: podado (composite 2.25 < 5.0)"
+    ],
+    "_cost_summary": {
+      "llm_calls": 55,
+      "input_tokens": 90215,
+      "cached_tokens": 8295,
+      "output_tokens": 14271,
+      "reasoning_tokens": 109,
+      "estimated_cost_usd": 0.083164,
+      "by_agent": {
+        "TechnicalAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 23,
+          "input_tokens": 33374,
+          "cached_tokens": 0,
+          "output_tokens": 5809,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.006239
+        },
+        "SentimentAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 23,
+          "input_tokens": 32524,
+          "cached_tokens": 0,
+          "output_tokens": 4613,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.00556
+        },
+        "FundamentalAgent": {
+          "model_alias": "mid-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 8,
+          "input_tokens": 17902,
+          "cached_tokens": 8295,
+          "output_tokens": 3315,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.053194
+        },
+        "SynthesisAgent": {
+          "model_alias": "synthesis-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 1,
+          "input_tokens": 6415,
+          "cached_tokens": 0,
+          "output_tokens": 534,
+          "reasoning_tokens": 109,
+          "cost_usd": 0.01817
+        }
+      },
+      "fallbacks": []
+    },
+    "_followup_watch": [
+      {
+        "ticker": "HOS",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.6,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      },
+      {
+        "ticker": "NUVB",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.65,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      },
+      {
+        "ticker": "RXRX",
+        "prev_date": "2026-12-04",
+        "prev_composite": 6.65,
+        "today_composite": 4.08,
+        "today_recommendation": "hold",
+        "status": "analizado hoy: composite 4.08, hold",
+        "guidance": "senal de SALIDA: la tesis ya no se sostiene"
+      },
+      {
+        "ticker": "SMWB",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.1,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      }
+    ]
+  }
+}
