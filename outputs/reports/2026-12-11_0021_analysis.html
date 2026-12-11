@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informe scout — 11/12/2026 00:21</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; background:#0f1420; color:#e6e9ef; font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; line-height:1.5; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 34px 0 12px; border-bottom:1px solid #263043; padding-bottom:6px; }
+.sub { color:#93a0b5; font-size:13px; margin-bottom:20px; }
+.regime { display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; }
+.regime.risk_on { background:#123524; color:#4ade80; }
+.regime.risk_off { background:#3a1620; color:#f87171; }
+.regime.mixed { background:#33291a; color:#fbbf24; }
+.intro { background:#161d2c; border:1px solid #263043; border-radius:12px; padding:16px 18px; font-size:14px; }
+.intro b { color:#fff; }
+.intro a { color:#7dd3fc; }
+.ctx { background:#141a27; border-left:3px solid #3b82f6; padding:12px 16px; border-radius:0 8px 8px 0; margin:10px 0 4px; }
+.card { background:#161d2c; border:1px solid #263043; border-radius:14px; padding:18px 20px; margin:16px 0; }
+.card-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.rank { background:#1f2a3d; color:#7dd3fc; font-weight:700; width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:15px; }
+.tk { font-size:21px; font-weight:700; letter-spacing:.3px; }
+.name { color:#93a0b5; font-size:13px; }
+.badge { padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; }
+.b-stock { background:#1e293b; color:#93c5fd; }
+.b-strong_buy { background:#0f3d28; color:#4ade80; }
+.b-buy { background:#12352c; color:#5eead4; }
+.b-hold { background:#2b2b2b; color:#cbd5e1; }
+.b-keep { background:#0f3d28; color:#4ade80; }
+.b-trim { background:#3a2c12; color:#fbbf24; }
+.b-new { background:#12351f; color:#4ade80; }
+.b-follow { background:#3a2c12; color:#fbbf24; }
+.followup { background:#1c1710; border-left:3px solid #fbbf24; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:10px; }
+.followup b { color:#fbbf24; }
+table.watch { width:100%; border-collapse:collapse; font-size:13px; margin:8px 0; }
+table.watch th, table.watch td { text-align:left; padding:7px 9px; border-bottom:1px solid #263043; }
+table.watch th { color:#8b97ad; font-size:11px; text-transform:uppercase; letter-spacing:.4px; }
+.thesis { font-size:15px; color:#f1f5f9; margin:14px 0 6px; }
+.metrics { display:flex; gap:10px; flex-wrap:wrap; margin:14px 0; }
+.metric { flex:1; min-width:120px; background:#111827; border:1px solid #263043; border-radius:10px; padding:10px 12px; }
+.metric .k { font-size:11px; color:#8b97ad; text-transform:uppercase; letter-spacing:.4px; }
+.metric .v { font-size:19px; font-weight:700; margin-top:2px; }
+.trade { display:flex; gap:10px; flex-wrap:wrap; margin:12px 0; }
+.leg { flex:1; min-width:110px; text-align:center; border-radius:10px; padding:10px; font-weight:700; }
+.leg small { display:block; font-weight:500; font-size:11px; opacity:.8; margin-bottom:2px; }
+.leg.entry { background:#1e293b; color:#cbd5e1; }
+.leg.target { background:#0f3d28; color:#4ade80; }
+.leg.stop { background:#3a1620; color:#f87171; }
+.bars { margin:12px 0; }
+.barrow { display:flex; align-items:center; gap:10px; margin:5px 0; font-size:13px; }
+.barrow .lbl { width:110px; color:#93a0b5; }
+.track { flex:1; height:9px; background:#1f2a3d; border-radius:999px; overflow:hidden; }
+.fill { height:100%; border-radius:999px; }
+.barrow .num { width:44px; text-align:right; font-variant-numeric:tabular-nums; }
+.chips { margin:8px 0; }
+.chip { display:inline-block; background:#1a2436; color:#a5b4cf; border:1px solid #2b3852; border-radius:999px; padding:3px 10px; font-size:12px; margin:3px 4px 0 0; }
+.risk { background:#241318; border-left:3px solid #ef4444; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:10px; }
+.risk b { color:#fca5a5; }
+.critic { background:#1c1710; border-left:3px solid #f59e0b; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:8px; }
+.meta { color:#8b97ad; font-size:12px; margin-top:10px; }
+.adjlist, .avoidlist { font-size:13px; color:#c7d0e0; }
+.adjlist li, .avoidlist li { margin:3px 0; }
+.foot { margin-top:34px; padding-top:14px; border-top:1px solid #263043; color:#8b97ad; font-size:12px; }
+.foot a { color:#7dd3fc; }
+.sector { display:flex; align-items:center; gap:10px; margin:5px 0; font-size:13px; }
+.sector .lbl { width:150px; }
+</style></head>
+<body><div class="wrap">
+  <h1>Informe del scout small-cap</h1>
+  <div class="sub">11/12/2026 00:21 · Régimen de mercado:
+    <span class="regime risk_off">risk off</span>
+    · 0 picks · run <code>76166ccb</code> · LLM: 55 llamadas · 95,051 in / 14,390 out · <b>$0.0932</b></div>
+
+  <div class="intro">
+    <b>Cómo leer esto.</b> Cada tarjeta es una idea de inversión. El
+    <b>Composite</b> (0-10) resume la calidad combinando Técnico, Fundamental y
+    Sentimiento. La <b>Asimetría</b> es cuánto puedes ganar por cada unidad que
+    arriesgas (buscamos ≥2,5:1). El <b>Objetivo</b> es dónde vender con ganancia
+    y el <b>Stop</b> dónde salir para cortar pérdidas. El <b>Tamaño de posición</b>
+    ya está calculado para que cada idea arriesgue lo mismo de tu capital.
+    ¿Términos que no entiendes? → <a href="../../GLOSARIO.md">GLOSARIO.md</a>.
+  </div>
+
+  <div class="ctx"><b>Contexto de mercado.</b> IWM cotiza por debajo de sus EMA50 y EMA200 y cae un 6,7% en un mes; el VIX está en 26,2 tras subir un 42% en cinco días y el deterioro de HYG/IEF confirma el estrés crediticio. Con el Treasury a 10 años en el 4,93%, XBI es el único sector líder identificado, pero los dos candidatos de salud están referenciados a XLV, que retrocede un 4,9% mensual.</div>
+
+  <p class="sub">No hubo picks que superasen los filtros de riesgo en este run.</p>
+
+  <h2>👀 Ideas previas fuera del top de hoy</h2><p class="sub">Señales recientes que hoy no repiten. Si mantienes posición, revisa la guía; si no, ignóralas.</p><table class="watch"><tr><th>Ticker</th><th>Señalado</th><th>Composite entonces</th><th>Estado hoy</th><th>Guía</th></tr><tr><td><b>HOS</b></td><td>2026-12-03</td><td>6.6</td><td>no paso el screener hoy (momentum apagado)</td><td>mantener plan original (stop/target del dia del pick)</td></tr><tr><td><b>NUVB</b></td><td>2026-12-03</td><td>6.65</td><td>no paso el screener hoy (momentum apagado)</td><td>mantener plan original (stop/target del dia del pick)</td></tr><tr><td><b>RXRX</b></td><td>2026-12-04</td><td>6.65</td><td>no paso el screener hoy (momentum apagado)</td><td>mantener plan original (stop/target del dia del pick)</td></tr><tr><td><b>SMWB</b></td><td>2026-12-03</td><td>6.1</td><td>no paso el screener hoy (momentum apagado)</td><td>mantener plan original (stop/target del dia del pick)</td></tr></table>
+  
+  
+  <h2>Activos a evitar</h2><p><b>OOMA, PARXF, IRWD, ATRC, MGRC, HSHP, GRND, EPC</b></p><p class="sub">Orden relativo de los ocho candidatos, de mayor a menor atractivo. OOMA lidera por acumulación y FCF positivo, pero el volumen no confirma ruptura y falta verificar cobertura de intereses y liquidez a 24 meses. PARXF cumple los umbrales de deuda y cobertura, pero sigue bajo las EMA50 y EMA200, con distribución y sin volumen que valide el rebote. IRWD combina FCF y mejora de perspectivas, pero su cobertura de 3,14x y su volumen de 0,63x invalidan la entrada. ATRC tiene caja neta y catalizadores concretos, pero muestra distribución, cobertura negativa y ya subió un 19% tras la pausa del competidor. MGRC ofrece beta baja, pero la inclusión en el índice ya se hizo efectiva y el flujo de caja es modesto frente a la valoración. HSHP incumple ambos umbrales de deuda y cobertura. GRND tiene RSI superior a 80 sin volumen confirmatorio, sin catalizador verificable y con riesgo de dilución. EPC no confirma reversión, carece de análisis fundamental y las noticias citadas corresponden a otras empresas.</p>
+  <h2>Nota de cartera</h2><p>Se recibieron ocho nombres, no diez, y ninguno combina solvencia verificada, una entrada confirmada y un objetivo que justifique el riesgo. No abrir posiciones evita concentrar exposición en tecnología, salud e industriales, todos rezagados. OOMA y PARXF son las primeras candidatas a reevaluar: OOMA si confirma cobertura y liquidez junto con una ruptura con volumen; PARXF si la distribución da paso a acumulación y el rebote gana volumen.</p>
+
+  <div class="foot">
+    Generado automáticamente por el scout multi-agente. <b>No es asesoramiento
+    financiero.</b> Small-cap = alto riesgo: espera drawdowns &gt;25% y picks
+    que pueden caer 50%+ en días. Glosario de términos: <a href="../../GLOSARIO.md">GLOSARIO.md</a>.
+  </div>
+</div></body></html>

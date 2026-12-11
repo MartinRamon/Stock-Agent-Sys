@@ -1,0 +1,133 @@
+{
+  "run_id": "76166ccb-e039-43d7-ac41-a4e73c031715",
+  "synthesis": {
+    "market_context": "IWM cotiza por debajo de sus EMA50 y EMA200 y cae un 6,7% en un mes; el VIX está en 26,2 tras subir un 42% en cinco días y el deterioro de HYG/IEF confirma el estrés crediticio. Con el Treasury a 10 años en el 4,93%, XBI es el único sector líder identificado, pero los dos candidatos de salud están referenciados a XLV, que retrocede un 4,9% mensual.",
+    "macro_regime": "risk_off",
+    "top_picks": [],
+    "assets_to_avoid": [
+      "OOMA",
+      "PARXF",
+      "IRWD",
+      "ATRC",
+      "MGRC",
+      "HSHP",
+      "GRND",
+      "EPC"
+    ],
+    "avoid_reasoning": "Orden relativo de los ocho candidatos, de mayor a menor atractivo. OOMA lidera por acumulación y FCF positivo, pero el volumen no confirma ruptura y falta verificar cobertura de intereses y liquidez a 24 meses. PARXF cumple los umbrales de deuda y cobertura, pero sigue bajo las EMA50 y EMA200, con distribución y sin volumen que valide el rebote. IRWD combina FCF y mejora de perspectivas, pero su cobertura de 3,14x y su volumen de 0,63x invalidan la entrada. ATRC tiene caja neta y catalizadores concretos, pero muestra distribución, cobertura negativa y ya subió un 19% tras la pausa del competidor. MGRC ofrece beta baja, pero la inclusión en el índice ya se hizo efectiva y el flujo de caja es modesto frente a la valoración. HSHP incumple ambos umbrales de deuda y cobertura. GRND tiene RSI superior a 80 sin volumen confirmatorio, sin catalizador verificable y con riesgo de dilución. EPC no confirma reversión, carece de análisis fundamental y las noticias citadas corresponden a otras empresas.",
+    "portfolio_note": "Se recibieron ocho nombres, no diez, y ninguno combina solvencia verificada, una entrada confirmada y un objetivo que justifique el riesgo. No abrir posiciones evita concentrar exposición en tecnología, salud e industriales, todos rezagados. OOMA y PARXF son las primeras candidatas a reevaluar: OOMA si confirma cobertura y liquidez junto con una ruptura con volumen; PARXF si la distribución da paso a acumulación y el rebote gana volumen.",
+    "_pruned_before_synthesis": [
+      "UNFI: podado (composite 4.7 < 5.0)",
+      "FTRE: podado (composite 4.67 < 5.0)",
+      "NICE: podado (composite 3.25 < 5.0)",
+      "BEAM: podado (composite 4.42 < 5.0)",
+      "UPST: podado (composite 2.83 < 5.0)",
+      "CAL: podado (composite 2.67 < 5.0)",
+      "DFTX: podado (composite 4.4 < 5.0)",
+      "LCID: podado (composite 4.58 < 5.0)",
+      "FLGT: podado (composite 4.85 < 5.0)",
+      "GLOB: podado (composite 4.42 < 5.0)",
+      "SANA: podado (composite 4.42 < 5.0)",
+      "APLD: podado (composite 3.3 < 5.0)",
+      "GRNT: podado (composite 4.25 < 5.0)",
+      "CRC: podado (composite 3.25 < 5.0)"
+    ],
+    "_cost_summary": {
+      "llm_calls": 55,
+      "input_tokens": 95051,
+      "cached_tokens": 14931,
+      "output_tokens": 14390,
+      "reasoning_tokens": 80,
+      "estimated_cost_usd": 0.093167,
+      "by_agent": {
+        "TechnicalAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 22,
+          "input_tokens": 32111,
+          "cached_tokens": 0,
+          "output_tokens": 5432,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.005926
+        },
+        "SentimentAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 22,
+          "input_tokens": 31723,
+          "cached_tokens": 0,
+          "output_tokens": 4166,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.005255
+        },
+        "FundamentalAgent": {
+          "model_alias": "mid-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 10,
+          "input_tokens": 22633,
+          "cached_tokens": 14931,
+          "output_tokens": 4188,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.058778
+        },
+        "SynthesisAgent": {
+          "model_alias": "synthesis-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 1,
+          "input_tokens": 8584,
+          "cached_tokens": 0,
+          "output_tokens": 604,
+          "reasoning_tokens": 80,
+          "cost_usd": 0.023208
+        }
+      },
+      "fallbacks": []
+    },
+    "_followup_watch": [
+      {
+        "ticker": "HOS",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.6,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      },
+      {
+        "ticker": "NUVB",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.65,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      },
+      {
+        "ticker": "RXRX",
+        "prev_date": "2026-12-04",
+        "prev_composite": 6.65,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      },
+      {
+        "ticker": "SMWB",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.1,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      }
+    ]
+  }
+}
