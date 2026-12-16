@@ -1,0 +1,136 @@
+{
+  "run_id": "87937750-26a8-4f0e-8c63-30ddacaf7900",
+  "synthesis": {
+    "market_context": "IWM cotiza por debajo de sus EMA50 y EMA200 y cae un 6,0% en un mes, mientras el VIX sube un 16,4% en cinco sesiones hasta 25,4. El deterioro de HYG/IEF (-3,9% en tres meses) refuerza la señal de estrés; biotecnología es el único sector líder reportado y ninguno de los dos candidatos pertenece a él.",
+    "macro_regime": "risk_off",
+    "top_picks": [],
+    "assets_to_avoid": [
+      "SEZL",
+      "BOOT"
+    ],
+    "avoid_reasoning": "SEZL lidera la comparación relativa por su mayor crecimiento, FCF positivo y revisiones al alza, pero opera bajo sus medias en un sector rezagado, con volumen de solo 1,11x y sin ruptura ni squeeze confirmado. BOOT queda segundo: su valoración es más moderada, pero el FCF es marginal, las revisiones de beneficios son negativas y no hay catalizador verificable ni confirmación por volumen. Ninguno acredita un colchón de 24 meses ni aporta un setup que sustente un objetivo de upside verificable frente a su ATR, que no se reporta.",
+    "portfolio_note": "Solo se recibieron dos candidatos, por lo que no procede completar un top 10. No abrir posiciones en esta tanda: pertenecer a sectores distintos no compensa la sensibilidad de ambos al mercado, y sin entradas nuevas no se añade exposición sectorial.",
+    "_pruned_before_synthesis": [
+      "VRA: podado (composite 4.1 < 5.0)",
+      "GRAL: podado (composite 3.83 < 5.0)",
+      "TCBK: podado (composite 4.08 < 5.0)",
+      "MLYS: podado (composite 4.45 < 5.0)",
+      "SHEN: podado (composite 3.45 < 5.0)",
+      "WOLF: podado (composite 3.25 < 5.0)",
+      "SRPT: podado (composite 3.67 < 5.0)",
+      "SNDX: podado (composite 2.42 < 5.0)",
+      "ACHR: podado (composite 2.83 < 5.0)",
+      "RXRX: podado (composite 3.67 < 5.0)",
+      "LCID: podado (composite 2.58 < 5.0)",
+      "TKC: podado (composite 4.25 < 5.0)",
+      "NGS: podado (composite 3.83 < 5.0)",
+      "BWFG: podado (composite 4.25 < 5.0)",
+      "PUM.DE: podado (composite 2.0 < 5.0)",
+      "NTB: podado (composite 3.25 < 5.0)",
+      "CRC: podado (composite 3.25 < 5.0)",
+      "NXE: podado (composite 4.08 < 5.0)",
+      "BLDP: podado (composite 2.42 < 5.0)",
+      "INDI: podado (composite 3.83 < 5.0)",
+      "PLUG: podado (composite 3.25 < 5.0)",
+      "PJT: podado (composite 2.83 < 5.0)",
+      "MNSO: podado (composite 3.83 < 5.0)"
+    ],
+    "_cost_summary": {
+      "llm_calls": 56,
+      "input_tokens": 83320,
+      "cached_tokens": 4977,
+      "output_tokens": 13070,
+      "reasoning_tokens": 0,
+      "estimated_cost_usd": 0.056994,
+      "by_agent": {
+        "TechnicalAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 25,
+          "input_tokens": 33890,
+          "cached_tokens": 0,
+          "output_tokens": 5995,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.006385
+        },
+        "SentimentAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 25,
+          "input_tokens": 34511,
+          "cached_tokens": 0,
+          "output_tokens": 4629,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.005765
+        },
+        "FundamentalAgent": {
+          "model_alias": "mid-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 5,
+          "input_tokens": 11371,
+          "cached_tokens": 4977,
+          "output_tokens": 2120,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.034486
+        },
+        "SynthesisAgent": {
+          "model_alias": "synthesis-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 1,
+          "input_tokens": 3548,
+          "cached_tokens": 0,
+          "output_tokens": 326,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.010356
+        }
+      },
+      "fallbacks": []
+    },
+    "_followup_watch": [
+      {
+        "ticker": "HOS",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.6,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      },
+      {
+        "ticker": "NUVB",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.65,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      },
+      {
+        "ticker": "RXRX",
+        "prev_date": "2026-12-04",
+        "prev_composite": 6.65,
+        "today_composite": 3.67,
+        "today_recommendation": "hold",
+        "status": "analizado hoy: composite 3.67, hold",
+        "guidance": "senal de SALIDA: la tesis ya no se sostiene"
+      },
+      {
+        "ticker": "SMWB",
+        "prev_date": "2026-12-03",
+        "prev_composite": 6.1,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      }
+    ]
+  }
+}
