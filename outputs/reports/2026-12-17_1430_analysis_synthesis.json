@@ -1,0 +1,108 @@
+{
+  "run_id": "973dead9-1f09-401c-b096-6b98848270d2",
+  "synthesis": {
+    "market_context": "IWM cotiza por debajo de sus EMA de 50 y 200 días y pierde un 8,6% en tres meses, mientras la caída del 3,7% en HYG/IEF y el rendimiento del bono a 10 años del 4,95% mantienen la presión sobre las small caps. El VIX ha retrocedido, pero la fortaleza sectorial se limita a biotecnología (XBI), sin representación entre los cuatro candidatos.",
+    "macro_regime": "risk_off",
+    "top_picks": [],
+    "assets_to_avoid": [
+      "SPNT",
+      "PKE",
+      "IBEX",
+      "TREX"
+    ],
+    "avoid_reasoning": "Ranking relativo de mayor a menor atractivo: SPNT, PKE, IBEX, TREX. SPNT combina FCF positivo, baja beta, valoración atractiva y una liberación de capital identificada, pero sigue bajo sus medias clave y no muestra acumulación ni giro. PKE tiene caja neta y acumulación en OBV, pero el squeeze técnico aún no se ha resuelto al alza, la valoración es exigente y no hay un catalizador corporativo identificado. IBEX muestra la mayor fuerza relativa y volumen de respaldo, pero cotiza en el percentil 94,7 de su rango anual con divergencia bajista del RSI. TREX combina distribución en OBV, beta elevada y ausencia de un catalizador específico.",
+    "portfolio_note": "No se abren posiciones: solo se recibieron cuatro candidatos y ninguno ofrece una entrada confirmada con un objetivo de upside defendible en este régimen. Priorizar SPNT si aparece un giro con acumulación y PKE si confirma la ruptura con volumen; evitar concentrar exposición industrial combinando PKE y TREX.",
+    "_pruned_before_synthesis": [
+      "KRT: podado (composite 3.58 < 5.0)",
+      "OBX: podado (composite 4.25 < 5.0)",
+      "UPST: podado (composite 3.42 < 5.0)",
+      "SANA: podado (composite 3.25 < 5.0)",
+      "NVCR: podado (composite 3.17 < 5.0)",
+      "PGEN: podado (composite 4.67 < 5.0)",
+      "TDOC: podado (composite 4.55 < 5.0)",
+      "MYGN: podado (composite 3.9 < 5.0)",
+      "BEAM: podado (composite 4.55 < 5.0)",
+      "RHI: podado (composite 4.42 < 5.0)",
+      "GMRS: podado (composite 4.1 < 5.0)",
+      "LBRT: podado (composite 3.83 < 5.0)",
+      "ODC: podado (composite 4.42 < 5.0)",
+      "TRIP: podado (composite 3.25 < 5.0)",
+      "WGS: podado (composite 3.83 < 5.0)",
+      "WOLF: podado (composite 3.85 < 5.0)",
+      "CERS: podado (composite 4.75 < 5.0)",
+      "WK: podado (composite 3.83 < 5.0)",
+      "GEO: podado (composite 3.17 < 5.0)",
+      "UEC: podado (composite 2.67 < 5.0)"
+    ],
+    "_cost_summary": {
+      "llm_calls": 59,
+      "input_tokens": 96613,
+      "cached_tokens": 14931,
+      "output_tokens": 14956,
+      "reasoning_tokens": 67,
+      "estimated_cost_usd": 0.086128,
+      "by_agent": {
+        "TechnicalAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 24,
+          "input_tokens": 35029,
+          "cached_tokens": 0,
+          "output_tokens": 6107,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.006555
+        },
+        "SentimentAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 24,
+          "input_tokens": 33508,
+          "cached_tokens": 0,
+          "output_tokens": 4216,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.005458
+        },
+        "FundamentalAgent": {
+          "model_alias": "mid-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 10,
+          "input_tokens": 22611,
+          "cached_tokens": 14931,
+          "output_tokens": 4181,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.058664
+        },
+        "SynthesisAgent": {
+          "model_alias": "synthesis-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 1,
+          "input_tokens": 5465,
+          "cached_tokens": 0,
+          "output_tokens": 452,
+          "reasoning_tokens": 67,
+          "cost_usd": 0.01545
+        }
+      },
+      "fallbacks": []
+    },
+    "_followup_watch": [
+      {
+        "ticker": "RXRX",
+        "prev_date": "2026-12-04",
+        "prev_composite": 6.65,
+        "today_composite": null,
+        "today_recommendation": null,
+        "status": "no paso el screener hoy (momentum apagado)",
+        "guidance": "mantener plan original (stop/target del dia del pick)"
+      }
+    ]
+  }
+}
