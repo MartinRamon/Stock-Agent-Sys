@@ -1,0 +1,98 @@
+{
+  "run_id": "8d6d2e98-e334-4af2-be70-144277be710a",
+  "synthesis": {
+    "market_context": "El VIX cayó un 25,2% en cinco sesiones y su curva no está invertida, lo que apunta a una posible inflexión, pero IWM sigue por debajo de sus EMA de 50 y 200 sesiones. Con el Treasury a 10 años en 5,03% y HYG/IEF cayendo un 2,37% a tres meses, el crédito aún no confirma un entorno favorable para small caps.",
+    "macro_regime": "mixed",
+    "top_picks": [],
+    "assets_to_avoid": [
+      "DNLI",
+      "APPN",
+      "BFLY"
+    ],
+    "avoid_reasoning": "Orden relativo de vigilancia: DNLI > APPN > BFLY. DNLI lidera por su caja neta, el liderazgo relativo de XBI y la presentación prevista ante la FDA en 2027, pero el volumen de 0,04 veces su media y el OBV en distribución no justifican entrar ahora. APPN muestra la mayor fortaleza relativa y OBV en acumulación, pero cotiza en el 97,2% de su rango anual con volumen de 0,09 veces su media y escasa cobertura de intereses. BFLY tiene caja neta y un squeeze activo, pero sigue por debajo de sus tres medias clave, sin confirmación por volumen ni un catalizador inminente confirmado que justifique el recorrido exigido por su volatilidad.",
+    "portfolio_note": "Ninguna de las tres elegibles reúne hoy las condiciones de entrada; no se añaden posiciones para completar el top 10. DNLI y BFLY comparten exposición a salud, aunque sus catalizadores son distintos y no se aportan datos para estimar su correlación. DNLI sería la primera en reevaluarse si aparece una fecha regulatoria más precisa y el volumen o el OBV confirma la demanda.",
+    "_pruned_before_synthesis": [
+      "CHPT: podado (composite 4.5 < 5.0)",
+      "VREX: podado (composite 4.45 < 5.0)",
+      "MAX: podado (composite 4.6 < 5.0)",
+      "SOLB.BR: podado (composite 4.17 < 5.0)",
+      "SFIX: podado (composite 4.7 < 5.0)",
+      "DNOW: podado (composite 4.8 < 5.0)",
+      "BEAM: podado (composite 4.42 < 5.0)",
+      "SANA: podado (composite 4.42 < 5.0)",
+      "CSQR: podado (composite 4.45 < 5.0)",
+      "NABL: podado (composite 4.5 < 5.0)",
+      "HELP: podado (composite 3.25 < 5.0)",
+      "WLN.PA: podado (composite 3.58 < 5.0)",
+      "LOG.MC: podado (composite 4.42 < 5.0)",
+      "TNL: podado (composite 4.42 < 5.0)",
+      "MOBI: podado (composite 4.42 < 5.0)",
+      "LSPD: podado (composite 4.25 < 5.0)",
+      "JET2.L: podado (composite 4.42 < 5.0)",
+      "RXT: podado (composite 4.5 < 5.0)",
+      "ACCO: podado (composite 3.83 < 5.0)",
+      "UEC: podado (composite 3.25 < 5.0)",
+      "WOLF: podado (composite 4.42 < 5.0)"
+    ],
+    "_cost_summary": {
+      "llm_calls": 59,
+      "input_tokens": 95452,
+      "cached_tokens": 13272,
+      "output_tokens": 14925,
+      "reasoning_tokens": 87,
+      "estimated_cost_usd": 0.086322,
+      "by_agent": {
+        "TechnicalAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 24,
+          "input_tokens": 34664,
+          "cached_tokens": 0,
+          "output_tokens": 5944,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.006442
+        },
+        "SentimentAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 24,
+          "input_tokens": 34005,
+          "cached_tokens": 0,
+          "output_tokens": 4387,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.005594
+        },
+        "FundamentalAgent": {
+          "model_alias": "mid-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 10,
+          "input_tokens": 22332,
+          "cached_tokens": 13272,
+          "output_tokens": 4103,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.060478
+        },
+        "SynthesisAgent": {
+          "model_alias": "synthesis-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 1,
+          "input_tokens": 4451,
+          "cached_tokens": 0,
+          "output_tokens": 491,
+          "reasoning_tokens": 87,
+          "cost_usd": 0.013812
+        }
+      },
+      "fallbacks": []
+    },
+    "_followup_watch": []
+  }
+}
