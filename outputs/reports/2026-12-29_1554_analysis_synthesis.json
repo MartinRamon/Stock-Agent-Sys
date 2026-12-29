@@ -1,0 +1,301 @@
+{
+  "run_id": "222f633e-1210-4fb6-8856-da7150f98307",
+  "synthesis": {
+    "market_context": "Régimen mixto de tipos altos: IWM cotiza por debajo de sus EMA50 y EMA200, el Treasury a 10 años rinde 5,06% y HYG/IEF cae 1,9% en tres meses. La curva del VIX no muestra estrés inmediato; industriales y energía lideran, mientras la banca regional rezagada exige señales de entrada más claras.",
+    "macro_regime": "mixed",
+    "top_picks": [
+      {
+        "rank": 1,
+        "ticker": "ATRC",
+        "recommendation": "hold",
+        "confidence": 0.68,
+        "thesis": "Es la mejor combinación del grupo de crecimiento, FCF positivo, caja neta y revisiones de BPA al alza, con apoyo adicional de una guía elevada.",
+        "entry_rationale": "El retroceso bajo la EMA20 ofrece un punto de vigilancia, no una entrada inmediata: exigiría recuperar esa media con repunte de volumen y fin de la distribución en OBV.",
+        "key_catalysts": [
+          "Elevación de la guía para 2026 tras los resultados del tercer trimestre",
+          "Pausa de Edwards Lifesciences en el despliegue de ECLIPTIS"
+        ],
+        "main_risk": "Si el crecimiento no se traduce en expansión de márgenes, el múltiplo adelantado de 137,6x deja poco margen para una decepción.",
+        "time_horizon": "months",
+        "suggested_target_pct": 36.0,
+        "setup_type": "pullback_entry",
+        "asset_type": "stock",
+        "name": "AtriCure, Inc.",
+        "composite_score": 5.95,
+        "technical_score": 4,
+        "fundamental_score": 7,
+        "sentiment_score": 7,
+        "_critique": "trim",
+        "suggested_stoploss_pct": -13.7,
+        "suggested_position_size_pct": 1.0,
+        "asymmetry_ratio": 2.63
+      },
+      {
+        "rank": 2,
+        "ticker": "EEFT",
+        "recommendation": "hold",
+        "confidence": 0.62,
+        "thesis": "La elevada rentabilidad del FCF, el bajo apalancamiento y la escasa correlación con IWM hacen atractiva una revalorización si las alianzas de pagos ayudan a estabilizar los beneficios.",
+        "entry_rationale": "La cotización sobre las EMA20 y EMA50 y la acumulación en OBV justifican vigilarla ahora, pero un volumen de 0,04x el promedio no valida la entrada; esperaría expansión de volumen y no anticiparía un squeeze.",
+        "key_catalysts": [
+          "Alianza con Upgrade para ampliar el procesamiento de crédito digital",
+          "Integración con Getnet de servicios de devolución de IVA"
+        ],
+        "main_risk": "Si persisten la presión de márgenes y las revisiones de BPA a la baja, la valoración reducida puede seguir siendo una trampa de valor.",
+        "time_horizon": "months",
+        "suggested_target_pct": 30.0,
+        "setup_type": "reversal",
+        "asset_type": "stock",
+        "name": "Euronet Worldwide, Inc.",
+        "composite_score": 5.25,
+        "technical_score": 5,
+        "fundamental_score": 5,
+        "sentiment_score": 6,
+        "_critique": "trim",
+        "suggested_stoploss_pct": -9.9,
+        "suggested_position_size_pct": 1.0,
+        "asymmetry_ratio": 3.03
+      },
+      {
+        "rank": 3,
+        "ticker": "HBT",
+        "recommendation": "hold",
+        "confidence": 0.56,
+        "thesis": "La recompra autorizada y las 20 revisiones de BPA al alza frente a ninguna a la baja ofrecen la mejor tesis de revalorización entre los bancos del grupo.",
+        "entry_rationale": "La recompra y el cruce alcista del MACD justifican vigilarla ahora, pero con volumen de 0,08x y OBV en distribución no entraría hasta que recupere la EMA20 con demanda sostenida.",
+        "key_catalysts": [
+          "Programa de recompra autorizado de hasta 30 millones de USD",
+          "Veinte revisiones de BPA al alza en 30 días"
+        ],
+        "main_risk": "Un aumento del coste de los depósitos que erosione el margen de interés y revierta las mejoras de BPA invalidaría la tesis.",
+        "time_horizon": "months",
+        "suggested_target_pct": 25.0,
+        "setup_type": "reversal",
+        "asset_type": "stock",
+        "name": "HBT Financial, Inc.",
+        "composite_score": 6.4,
+        "technical_score": 3,
+        "fundamental_score": 9,
+        "sentiment_score": 7,
+        "_critique": "trim",
+        "suggested_stoploss_pct": -8.0,
+        "suggested_position_size_pct": 1.0,
+        "asymmetry_ratio": 3.12
+      }
+    ],
+    "assets_to_avoid": [
+      "MIR",
+      "USPH",
+      "CBAN",
+      "EQBK",
+      "ALIT",
+      "STOK",
+      "NLST"
+    ],
+    "avoid_reasoning": "En orden relativo del 4 al 10: MIR es el mejor excluido por su fuerza relativa y el liderazgo industrial, pero el squeeze técnico carece de volumen y el apalancamiento y las revisiones de BPA a la baja no respaldan un objetivo amplio. USPH combina acumulación y FCF positivo, pero está en el 92,6% de su rango anual sin ruptura confirmada. CBAN y EQBK tienen noticias favorables, pero siguen bajo sus medias, con OBV en distribución y la banca regional rezagada. ALIT y STOK tienen fuerza relativa, pero carecen de volumen, catalizadores verificables y análisis financiero suficiente. NLST está sobreextendida, con RSI de siete días en 81,5, sin un pico de volumen ni un catalizador verificable.",
+    "portfolio_note": "El ranking cubre los diez nombres, pero solo tres merecen seguimiento y ninguno ofrece entrada inmediata. Salud, tecnología y servicios financieros aportan diversificación sectorial, y EEFT tiene una correlación de 0,28 con IWM; no se dispone de correlaciones entre los tres nombres. Si se activan las entradas, mantener el límite del 40% por sector sin forzar exposición a industriales ni añadir un segundo banco.",
+    "_pruned_before_synthesis": [
+      "CHPT: podado (composite 4.85 < 5.0)",
+      "SOLB.BR: podado (composite 4.17 < 5.0)",
+      "ITG: podado (composite 4.75 < 5.0)",
+      "LYCA: podado (composite 4.83 < 5.0)",
+      "UTL: podado (composite 4.85 < 5.0)",
+      "WLN.PA: podado (composite 4.75 < 5.0)",
+      "UNFI: podado (composite 4.83 < 5.0)",
+      "JAKK: podado (composite 4.58 < 5.0)",
+      "BEAM: podado (composite 3.83 < 5.0)",
+      "JET2.L: podado (composite 4.83 < 5.0)",
+      "SANA: podado (composite 4.42 < 5.0)",
+      "WOLF: podado (composite 4.42 < 5.0)",
+      "KN: podado (composite 4.42 < 5.0)",
+      "LOG.MC: podado (composite 4.42 < 5.0)"
+    ],
+    "_top_picks_raw_llm": [
+      {
+        "rank": 1,
+        "ticker": "ATRC",
+        "recommendation": "hold",
+        "confidence": 0.68,
+        "thesis": "Es la mejor combinación del grupo de crecimiento, FCF positivo, caja neta y revisiones de BPA al alza, con apoyo adicional de una guía elevada.",
+        "entry_rationale": "El retroceso bajo la EMA20 ofrece un punto de vigilancia, no una entrada inmediata: exigiría recuperar esa media con repunte de volumen y fin de la distribución en OBV.",
+        "key_catalysts": [
+          "Elevación de la guía para 2026 tras los resultados del tercer trimestre",
+          "Pausa de Edwards Lifesciences en el despliegue de ECLIPTIS"
+        ],
+        "main_risk": "Si el crecimiento no se traduce en expansión de márgenes, el múltiplo adelantado de 137,6x deja poco margen para una decepción.",
+        "time_horizon": "months",
+        "suggested_target_pct": 36.0,
+        "setup_type": "pullback_entry"
+      },
+      {
+        "rank": 2,
+        "ticker": "EEFT",
+        "recommendation": "hold",
+        "confidence": 0.62,
+        "thesis": "La elevada rentabilidad del FCF, el bajo apalancamiento y la escasa correlación con IWM hacen atractiva una revalorización si las alianzas de pagos ayudan a estabilizar los beneficios.",
+        "entry_rationale": "La cotización sobre las EMA20 y EMA50 y la acumulación en OBV justifican vigilarla ahora, pero un volumen de 0,04x el promedio no valida la entrada; esperaría expansión de volumen y no anticiparía un squeeze.",
+        "key_catalysts": [
+          "Alianza con Upgrade para ampliar el procesamiento de crédito digital",
+          "Integración con Getnet de servicios de devolución de IVA"
+        ],
+        "main_risk": "Si persisten la presión de márgenes y las revisiones de BPA a la baja, la valoración reducida puede seguir siendo una trampa de valor.",
+        "time_horizon": "months",
+        "suggested_target_pct": 30.0,
+        "setup_type": "reversal"
+      },
+      {
+        "rank": 3,
+        "ticker": "HBT",
+        "recommendation": "hold",
+        "confidence": 0.56,
+        "thesis": "La recompra autorizada y las 20 revisiones de BPA al alza frente a ninguna a la baja ofrecen la mejor tesis de revalorización entre los bancos del grupo.",
+        "entry_rationale": "La recompra y el cruce alcista del MACD justifican vigilarla ahora, pero con volumen de 0,08x y OBV en distribución no entraría hasta que recupere la EMA20 con demanda sostenida.",
+        "key_catalysts": [
+          "Programa de recompra autorizado de hasta 30 millones de USD",
+          "Veinte revisiones de BPA al alza en 30 días"
+        ],
+        "main_risk": "Un aumento del coste de los depósitos que erosione el margen de interés y revierta las mejoras de BPA invalidaría la tesis.",
+        "time_horizon": "months",
+        "suggested_target_pct": 25.0,
+        "setup_type": "reversal"
+      }
+    ],
+    "_critique": {
+      "verdicts": [
+        {
+          "ticker": "ATRC",
+          "bear_arguments": [
+            "La cobertura de intereses reportada es -0,73x, por debajo de 2x, aunque la caja neta es de 90,2 M USD.",
+            "El volumen es 0,19x el promedio y el OBV distribuye con divergencia bajista; la entrada exige precisamente que termine esa distribución."
+          ],
+          "verdict": "trim",
+          "premortem": "En 30 días, la distribución continúa y el precio no recupera la EMA20; el múltiplo adelantado de 137,6x amplifica una decepción.",
+          "data_inconsistencies": [
+            "La cobertura de intereses de -0,73x requiere conciliación con el FCF positivo de 37,1 M USD y la caja neta de 90,2 M USD.",
+            "El análisis técnico indica que faltan datos de FCF y deuda, pero el fundamental reporta FCF de 37,1 M USD y caja neta de 90,2 M USD."
+          ],
+          "reason": "Trim por cobertura de intereses de -0,73x y distribución en OBV; los datos incompletos sobre vencimientos, emisiones y resultados impiden un veto."
+        },
+        {
+          "ticker": "EEFT",
+          "bear_arguments": [
+            "El saldo neto de revisiones EPS en 30 días es de nueve a la baja y los beneficios caen un 8%, lo que contradice una estabilización ya confirmada.",
+            "volume_vs_avg es 0,04, insuficiente para confirmar una ruptura; además, XLK registra -14,6% a tres meses."
+          ],
+          "verdict": "trim",
+          "premortem": "En 30 días, nuevas rebajas de expectativas y la falta de volumen mantienen la acción deprimida pese a su bajo múltiplo.",
+          "data_inconsistencies": [
+            "technical.setup_type es none mientras que fundamental.squeeze_setup es moderate; el PM no propone anticipar un squeeze.",
+            "El análisis técnico indica que faltan datos de FCF y deuda, pero el fundamental reporta FCF de 401,7 M USD y deuda neta/EBITDA de 0,66x."
+          ],
+          "reason": "Trim por nueve revisiones EPS netas a la baja y volume_vs_avg de 0,04; no se aportan fecha de resultados ni datos completos de emisiones."
+        },
+        {
+          "ticker": "HBT",
+          "bear_arguments": [
+            "El volumen es 0,08x el promedio y el OBV distribuye, mientras el precio está bajo las EMA20, EMA50 y EMA200; el giro aún no está confirmado.",
+            "sector_etf registra trend=lagging y KRE cae 12,3% en un mes bajo SELECTIVE_HIGH_RATES; faltan datos de capital regulatorio, depósitos y morosidad."
+          ],
+          "verdict": "trim",
+          "premortem": "En 30 días, la debilidad de los bancos regionales y la distribución de volumen prolongan la caída antes de que la recompra pueda sostener el precio.",
+          "data_inconsistencies": [
+            "El PM clasifica setup_type como reversal, pero technical.setup_type es none y technical.signal es sell."
+          ],
+          "reason": "Trim por volumen de 0,08x y OBV en distribución, con sector_etf trend=lagging; la recompra es un catalizador concreto y faltan datos bancarios y fecha de resultados."
+        }
+      ],
+      "market_note": "SELECTIVE_HIGH_RATES y el 10Y de 5,06% presionan especialmente a negocios sensibles a financiación y márgenes. No se aportan fechas de resultados para evaluar gaps en 0-5 días; los tres picks operan en sectores distintos, sin tesis duplicada evidente."
+    },
+    "sector_exposure": {
+      "Healthcare": 33.3,
+      "Technology": 33.3,
+      "Financial Services": 33.3
+    },
+    "risk_adjustments": [
+      "ATRC: TRIM del critico (Trim por cobertura de intereses de -0,73x y distribución en OBV; los datos incompletos sobre vencimientos, emisiones y resultados impiden un veto.)",
+      "EEFT: TRIM del critico (Trim por nueve revisiones EPS netas a la baja y volume_vs_avg de 0,04; no se aportan fecha de resultados ni datos completos de emisiones.)",
+      "HBT: TRIM del critico (Trim por volumen de 0,08x y OBV en distribución, con sector_etf trend=lagging; la recompra es un catalizador concreto y faltan datos bancarios y fecha de result)",
+      "ATRC: stop -13.7% (3x ATR 4.6%)",
+      "ATRC: position size 2.0% (riesgo fijo 0.4% / stop 13.7%)",
+      "ATRC: position size 2.0% -> 1.0% (trim del critico x0.5)",
+      "EEFT: stop -9.9% (3x ATR 3.3%)",
+      "EEFT: position size 2.0% (riesgo fijo 0.4% / stop 9.9%)",
+      "EEFT: position size 2.0% -> 1.0% (trim del critico x0.5)",
+      "HBT: stop -8.0% (3x ATR 2.0%)",
+      "HBT: position size 2.0% (riesgo fijo 0.4% / stop 8%)",
+      "HBT: position size 2.0% -> 1.0% (trim del critico x0.5)"
+    ],
+    "_cost_summary": {
+      "llm_calls": 60,
+      "input_tokens": 105439,
+      "cached_tokens": 11613,
+      "output_tokens": 16919,
+      "reasoning_tokens": 277,
+      "estimated_cost_usd": 0.118386,
+      "by_agent": {
+        "TechnicalAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 24,
+          "input_tokens": 34819,
+          "cached_tokens": 0,
+          "output_tokens": 6150,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.006561
+        },
+        "SentimentAgent": {
+          "model_alias": "fast-agent",
+          "models_seen": [
+            "gpt-6-luna"
+          ],
+          "calls": 24,
+          "input_tokens": 33753,
+          "cached_tokens": 0,
+          "output_tokens": 4395,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.005575
+        },
+        "FundamentalAgent": {
+          "model_alias": "mid-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 10,
+          "input_tokens": 22273,
+          "cached_tokens": 11613,
+          "output_tokens": 4096,
+          "reasoning_tokens": 0,
+          "cost_usd": 0.063442
+        },
+        "SynthesisAgent": {
+          "model_alias": "synthesis-agent",
+          "models_seen": [
+            "gpt-6.2-sol"
+          ],
+          "calls": 1,
+          "input_tokens": 9961,
+          "cached_tokens": 0,
+          "output_tokens": 1374,
+          "reasoning_tokens": 224,
+          "cost_usd": 0.033662
+        },
+        "CriticAgent": {
+          "model_alias": "critic-agent",
+          "models_seen": [
+            "gpt-6.1-terra"
+          ],
+          "calls": 1,
+          "input_tokens": 4633,
+          "cached_tokens": 0,
+          "output_tokens": 904,
+          "reasoning_tokens": 53,
+          "cost_usd": 0.009153
+        }
+      },
+      "fallbacks": []
+    },
+    "_followup_watch": []
+  }
+}

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informe scout — 29/12/2026 15:54</title>
+<style>
+* { box-sizing: border-box; }
+body { margin:0; background:#0f1420; color:#e6e9ef; font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; line-height:1.5; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 19px; margin: 34px 0 12px; border-bottom:1px solid #263043; padding-bottom:6px; }
+.sub { color:#93a0b5; font-size:13px; margin-bottom:20px; }
+.regime { display:inline-block; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; }
+.regime.risk_on { background:#123524; color:#4ade80; }
+.regime.risk_off { background:#3a1620; color:#f87171; }
+.regime.mixed { background:#33291a; color:#fbbf24; }
+.intro { background:#161d2c; border:1px solid #263043; border-radius:12px; padding:16px 18px; font-size:14px; }
+.intro b { color:#fff; }
+.intro a { color:#7dd3fc; }
+.ctx { background:#141a27; border-left:3px solid #3b82f6; padding:12px 16px; border-radius:0 8px 8px 0; margin:10px 0 4px; }
+.card { background:#161d2c; border:1px solid #263043; border-radius:14px; padding:18px 20px; margin:16px 0; }
+.card-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.rank { background:#1f2a3d; color:#7dd3fc; font-weight:700; width:34px; height:34px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:15px; }
+.tk { font-size:21px; font-weight:700; letter-spacing:.3px; }
+.name { color:#93a0b5; font-size:13px; }
+.badge { padding:3px 9px; border-radius:999px; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.4px; }
+.b-stock { background:#1e293b; color:#93c5fd; }
+.b-strong_buy { background:#0f3d28; color:#4ade80; }
+.b-buy { background:#12352c; color:#5eead4; }
+.b-hold { background:#2b2b2b; color:#cbd5e1; }
+.b-keep { background:#0f3d28; color:#4ade80; }
+.b-trim { background:#3a2c12; color:#fbbf24; }
+.b-new { background:#12351f; color:#4ade80; }
+.b-follow { background:#3a2c12; color:#fbbf24; }
+.followup { background:#1c1710; border-left:3px solid #fbbf24; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:10px; }
+.followup b { color:#fbbf24; }
+table.watch { width:100%; border-collapse:collapse; font-size:13px; margin:8px 0; }
+table.watch th, table.watch td { text-align:left; padding:7px 9px; border-bottom:1px solid #263043; }
+table.watch th { color:#8b97ad; font-size:11px; text-transform:uppercase; letter-spacing:.4px; }
+.thesis { font-size:15px; color:#f1f5f9; margin:14px 0 6px; }
+.metrics { display:flex; gap:10px; flex-wrap:wrap; margin:14px 0; }
+.metric { flex:1; min-width:120px; background:#111827; border:1px solid #263043; border-radius:10px; padding:10px 12px; }
+.metric .k { font-size:11px; color:#8b97ad; text-transform:uppercase; letter-spacing:.4px; }
+.metric .v { font-size:19px; font-weight:700; margin-top:2px; }
+.trade { display:flex; gap:10px; flex-wrap:wrap; margin:12px 0; }
+.leg { flex:1; min-width:110px; text-align:center; border-radius:10px; padding:10px; font-weight:700; }
+.leg small { display:block; font-weight:500; font-size:11px; opacity:.8; margin-bottom:2px; }
+.leg.entry { background:#1e293b; color:#cbd5e1; }
+.leg.target { background:#0f3d28; color:#4ade80; }
+.leg.stop { background:#3a1620; color:#f87171; }
+.bars { margin:12px 0; }
+.barrow { display:flex; align-items:center; gap:10px; margin:5px 0; font-size:13px; }
+.barrow .lbl { width:110px; color:#93a0b5; }
+.track { flex:1; height:9px; background:#1f2a3d; border-radius:999px; overflow:hidden; }
+.fill { height:100%; border-radius:999px; }
+.barrow .num { width:44px; text-align:right; font-variant-numeric:tabular-nums; }
+.chips { margin:8px 0; }
+.chip { display:inline-block; background:#1a2436; color:#a5b4cf; border:1px solid #2b3852; border-radius:999px; padding:3px 10px; font-size:12px; margin:3px 4px 0 0; }
+.risk { background:#241318; border-left:3px solid #ef4444; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:10px; }
+.risk b { color:#fca5a5; }
+.critic { background:#1c1710; border-left:3px solid #f59e0b; padding:8px 12px; border-radius:0 8px 8px 0; font-size:13px; margin-top:8px; }
+.meta { color:#8b97ad; font-size:12px; margin-top:10px; }
+.adjlist, .avoidlist { font-size:13px; color:#c7d0e0; }
+.adjlist li, .avoidlist li { margin:3px 0; }
+.foot { margin-top:34px; padding-top:14px; border-top:1px solid #263043; color:#8b97ad; font-size:12px; }
+.foot a { color:#7dd3fc; }
+.sector { display:flex; align-items:center; gap:10px; margin:5px 0; font-size:13px; }
+.sector .lbl { width:150px; }
+</style></head>
+<body><div class="wrap">
+  <h1>Informe del scout small-cap</h1>
+  <div class="sub">29/12/2026 15:54 · Régimen de mercado:
+    <span class="regime mixed">mixed</span>
+    · 3 picks · run <code>222f633e</code> · LLM: 60 llamadas · 105,439 in / 16,919 out · <b>$0.1184</b></div>
+
+  <div class="intro">
+    <b>Cómo leer esto.</b> Cada tarjeta es una idea de inversión. El
+    <b>Composite</b> (0-10) resume la calidad combinando Técnico, Fundamental y
+    Sentimiento. La <b>Asimetría</b> es cuánto puedes ganar por cada unidad que
+    arriesgas (buscamos ≥2,5:1). El <b>Objetivo</b> es dónde vender con ganancia
+    y el <b>Stop</b> dónde salir para cortar pérdidas. El <b>Tamaño de posición</b>
+    ya está calculado para que cada idea arriesgue lo mismo de tu capital.
+    ¿Términos que no entiendes? → <a href="../../GLOSARIO.md">GLOSARIO.md</a>.
+  </div>
+
+  <div class="ctx"><b>Contexto de mercado.</b> Régimen mixto de tipos altos: IWM cotiza por debajo de sus EMA50 y EMA200, el Treasury a 10 años rinde 5,06% y HYG/IEF cae 1,9% en tres meses. La curva del VIX no muestra estrés inmediato; industriales y energía lideran, mientras la banca regional rezagada exige señales de entrada más claras.</div>
+
+  <h2>🆕 Nuevas ideas (3)</h2>
+    <div class="card">
+      <div class="card-head">
+        <span class="rank">#1</span>
+        <span class="tk">ATRC</span>
+        <span class="name">AtriCure, Inc.</span>
+        <span class="badge b-stock">stock</span>
+        <span class="badge b-hold">hold</span>
+        <span class="badge b-new">🆕 nueva</span>
+      </div>
+
+      <div class="thesis">Es la mejor combinación del grupo de crecimiento, FCF positivo, caja neta y revisiones de BPA al alza, con apoyo adicional de una guía elevada.</div>
+      
+
+      <div class="metrics">
+        <div class="metric"><div class="k">Composite</div><div class="v" style="color:#fbbf24">6.0/10</div></div>
+        <div class="metric"><div class="k">Confianza</div><div class="v">68%</div></div>
+        <div class="metric"><div class="k">Asimetría</div><div class="v">2.63 : 1</div></div>
+        <div class="metric"><div class="k">Tamaño posición</div><div class="v">1.0%</div></div>
+      </div>
+
+      <div class="trade">
+        <div class="leg entry"><small>Entrada</small>—</div>
+        <div class="leg target"><small>Objetivo</small>+36.0%</div>
+        <div class="leg stop"><small>Stop (salida)</small>-13.7%</div>
+      </div>
+
+      <div class="bars">
+        <div class="barrow"><span class="lbl">Técnico</span><span class="track"><span class="fill" style="width:40%;background:#fbbf24"></span></span><span class="num">4.0</span></div>
+        <div class="barrow"><span class="lbl">Fundamental</span><span class="track"><span class="fill" style="width:70%;background:#4ade80"></span></span><span class="num">7.0</span></div>
+        <div class="barrow"><span class="lbl">Sentimiento</span><span class="track"><span class="fill" style="width:70%;background:#4ade80"></span></span><span class="num">7.0</span></div>
+      </div>
+
+      <div><b>¿Por qué ahora?</b> El retroceso bajo la EMA20 ofrece un punto de vigilancia, no una entrada inmediata: exigiría recuperar esa media con repunte de volumen y fin de la distribución en OBV.</div>
+      <div class="chips"><b>Catalizadores:</b> <span class="chip">Elevación de la guía para 2026 tras los resultados del tercer trimestre</span><span class="chip">Pausa de Edwards Lifesciences en el despliegue de ECLIPTIS</span></div>
+      <div class="risk"><b>Riesgo principal:</b> Si el crecimiento no se traduce en expansión de márgenes, el múltiplo adelantado de 137,6x deja poco margen para una decepción.</div>
+      <div class="critic"><b>Crítico (2ª opinión): Reducido (trim)</b> — Trim por cobertura de intereses de -0,73x y distribución en OBV; los datos incompletos sobre vencimientos, emisiones y resultados impiden un veto.</div>
+      <div class="meta">Setup: pullback_entry · Horizonte: months</div>
+    </div>
+    
+    <div class="card">
+      <div class="card-head">
+        <span class="rank">#2</span>
+        <span class="tk">EEFT</span>
+        <span class="name">Euronet Worldwide, Inc.</span>
+        <span class="badge b-stock">stock</span>
+        <span class="badge b-hold">hold</span>
+        <span class="badge b-new">🆕 nueva</span>
+      </div>
+
+      <div class="thesis">La elevada rentabilidad del FCF, el bajo apalancamiento y la escasa correlación con IWM hacen atractiva una revalorización si las alianzas de pagos ayudan a estabilizar los beneficios.</div>
+      
+
+      <div class="metrics">
+        <div class="metric"><div class="k">Composite</div><div class="v" style="color:#fbbf24">5.2/10</div></div>
+        <div class="metric"><div class="k">Confianza</div><div class="v">62%</div></div>
+        <div class="metric"><div class="k">Asimetría</div><div class="v">3.03 : 1</div></div>
+        <div class="metric"><div class="k">Tamaño posición</div><div class="v">1.0%</div></div>
+      </div>
+
+      <div class="trade">
+        <div class="leg entry"><small>Entrada</small>—</div>
+        <div class="leg target"><small>Objetivo</small>+30.0%</div>
+        <div class="leg stop"><small>Stop (salida)</small>-9.9%</div>
+      </div>
+
+      <div class="bars">
+        <div class="barrow"><span class="lbl">Técnico</span><span class="track"><span class="fill" style="width:50%;background:#fbbf24"></span></span><span class="num">5.0</span></div>
+        <div class="barrow"><span class="lbl">Fundamental</span><span class="track"><span class="fill" style="width:50%;background:#fbbf24"></span></span><span class="num">5.0</span></div>
+        <div class="barrow"><span class="lbl">Sentimiento</span><span class="track"><span class="fill" style="width:60%;background:#fbbf24"></span></span><span class="num">6.0</span></div>
+      </div>
+
+      <div><b>¿Por qué ahora?</b> La cotización sobre las EMA20 y EMA50 y la acumulación en OBV justifican vigilarla ahora, pero un volumen de 0,04x el promedio no valida la entrada; esperaría expansión de volumen y no anticiparía un squeeze.</div>
+      <div class="chips"><b>Catalizadores:</b> <span class="chip">Alianza con Upgrade para ampliar el procesamiento de crédito digital</span><span class="chip">Integración con Getnet de servicios de devolución de IVA</span></div>
+      <div class="risk"><b>Riesgo principal:</b> Si persisten la presión de márgenes y las revisiones de BPA a la baja, la valoración reducida puede seguir siendo una trampa de valor.</div>
+      <div class="critic"><b>Crítico (2ª opinión): Reducido (trim)</b> — Trim por nueve revisiones EPS netas a la baja y volume_vs_avg de 0,04; no se aportan fecha de resultados ni datos completos de emisiones.</div>
+      <div class="meta">Setup: reversal · Horizonte: months</div>
+    </div>
+    
+    <div class="card">
+      <div class="card-head">
+        <span class="rank">#3</span>
+        <span class="tk">HBT</span>
+        <span class="name">HBT Financial, Inc.</span>
+        <span class="badge b-stock">stock</span>
+        <span class="badge b-hold">hold</span>
+        <span class="badge b-new">🆕 nueva</span>
+      </div>
+
+      <div class="thesis">La recompra autorizada y las 20 revisiones de BPA al alza frente a ninguna a la baja ofrecen la mejor tesis de revalorización entre los bancos del grupo.</div>
+      
+
+      <div class="metrics">
+        <div class="metric"><div class="k">Composite</div><div class="v" style="color:#fbbf24">6.4/10</div></div>
+        <div class="metric"><div class="k">Confianza</div><div class="v">56%</div></div>
+        <div class="metric"><div class="k">Asimetría</div><div class="v">3.12 : 1</div></div>
+        <div class="metric"><div class="k">Tamaño posición</div><div class="v">1.0%</div></div>
+      </div>
+
+      <div class="trade">
+        <div class="leg entry"><small>Entrada</small>—</div>
+        <div class="leg target"><small>Objetivo</small>+25.0%</div>
+        <div class="leg stop"><small>Stop (salida)</small>-8.0%</div>
+      </div>
+
+      <div class="bars">
+        <div class="barrow"><span class="lbl">Técnico</span><span class="track"><span class="fill" style="width:30%;background:#f87171"></span></span><span class="num">3.0</span></div>
+        <div class="barrow"><span class="lbl">Fundamental</span><span class="track"><span class="fill" style="width:90%;background:#22c55e"></span></span><span class="num">9.0</span></div>
+        <div class="barrow"><span class="lbl">Sentimiento</span><span class="track"><span class="fill" style="width:70%;background:#4ade80"></span></span><span class="num">7.0</span></div>
+      </div>
+
+      <div><b>¿Por qué ahora?</b> La recompra y el cruce alcista del MACD justifican vigilarla ahora, pero con volumen de 0,08x y OBV en distribución no entraría hasta que recupere la EMA20 con demanda sostenida.</div>
+      <div class="chips"><b>Catalizadores:</b> <span class="chip">Programa de recompra autorizado de hasta 30 millones de USD</span><span class="chip">Veinte revisiones de BPA al alza en 30 días</span></div>
+      <div class="risk"><b>Riesgo principal:</b> Un aumento del coste de los depósitos que erosione el margen de interés y revierta las mejoras de BPA invalidaría la tesis.</div>
+      <div class="critic"><b>Crítico (2ª opinión): Reducido (trim)</b> — Trim por volumen de 0,08x y OBV en distribución, con sector_etf trend=lagging; la recompra es un catalizador concreto y faltan datos bancarios y fecha de resultados.</div>
+      <div class="meta">Setup: reversal · Horizonte: months</div>
+    </div>
+    
+
+  
+  <h2>Ajustes automáticos de riesgo</h2><p class="sub">Lo que la capa determinista (sin LLM) corrigió sobre la propuesta: stops por volatilidad, tamaños por riesgo fijo, vetos y trims.</p><ul class="adjlist"><li>ATRC: TRIM del critico (Trim por cobertura de intereses de -0,73x y distribución en OBV; los datos incompletos sobre vencimientos, emisiones y resultados impiden un veto.)</li><li>EEFT: TRIM del critico (Trim por nueve revisiones EPS netas a la baja y volume_vs_avg de 0,04; no se aportan fecha de resultados ni datos completos de emisiones.)</li><li>HBT: TRIM del critico (Trim por volumen de 0,08x y OBV en distribución, con sector_etf trend=lagging; la recompra es un catalizador concreto y faltan datos bancarios y fecha de result)</li><li>ATRC: stop -13.7% (3x ATR 4.6%)</li><li>ATRC: position size 2.0% (riesgo fijo 0.4% / stop 13.7%)</li><li>ATRC: position size 2.0% -&gt; 1.0% (trim del critico x0.5)</li><li>EEFT: stop -9.9% (3x ATR 3.3%)</li><li>EEFT: position size 2.0% (riesgo fijo 0.4% / stop 9.9%)</li><li>EEFT: position size 2.0% -&gt; 1.0% (trim del critico x0.5)</li><li>HBT: stop -8.0% (3x ATR 2.0%)</li><li>HBT: position size 2.0% (riesgo fijo 0.4% / stop 8%)</li><li>HBT: position size 2.0% -&gt; 1.0% (trim del critico x0.5)</li></ul>
+  <h2>Exposición por sector</h2><div class="sector"><span class="lbl">Healthcare</span><span class="track"><span class="fill" style="width:33%;background:#3b82f6"></span></span><span class="num">33.3%</span></div><div class="sector"><span class="lbl">Technology</span><span class="track"><span class="fill" style="width:33%;background:#3b82f6"></span></span><span class="num">33.3%</span></div><div class="sector"><span class="lbl">Financial Services</span><span class="track"><span class="fill" style="width:33%;background:#3b82f6"></span></span><span class="num">33.3%</span></div>
+  <h2>Activos a evitar</h2><p><b>MIR, USPH, CBAN, EQBK, ALIT, STOK, NLST</b></p><p class="sub">En orden relativo del 4 al 10: MIR es el mejor excluido por su fuerza relativa y el liderazgo industrial, pero el squeeze técnico carece de volumen y el apalancamiento y las revisiones de BPA a la baja no respaldan un objetivo amplio. USPH combina acumulación y FCF positivo, pero está en el 92,6% de su rango anual sin ruptura confirmada. CBAN y EQBK tienen noticias favorables, pero siguen bajo sus medias, con OBV en distribución y la banca regional rezagada. ALIT y STOK tienen fuerza relativa, pero carecen de volumen, catalizadores verificables y análisis financiero suficiente. NLST está sobreextendida, con RSI de siete días en 81,5, sin un pico de volumen ni un catalizador verificable.</p>
+  <h2>Nota de cartera</h2><p>El ranking cubre los diez nombres, pero solo tres merecen seguimiento y ninguno ofrece entrada inmediata. Salud, tecnología y servicios financieros aportan diversificación sectorial, y EEFT tiene una correlación de 0,28 con IWM; no se dispone de correlaciones entre los tres nombres. Si se activan las entradas, mantener el límite del 40% por sector sin forzar exposición a industriales ni añadir un segundo banco.</p>
+
+  <div class="foot">
+    Generado automáticamente por el scout multi-agente. <b>No es asesoramiento
+    financiero.</b> Small-cap = alto riesgo: espera drawdowns &gt;25% y picks
+    que pueden caer 50%+ en días. Glosario de términos: <a href="../../GLOSARIO.md">GLOSARIO.md</a>.
+  </div>
+</div></body></html>
